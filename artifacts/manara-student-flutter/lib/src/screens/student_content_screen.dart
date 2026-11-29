@@ -27,6 +27,7 @@ import '../widgets/student_video_player.dart';
 import '../widgets/student_web_embed.dart';
 import '../services/demo_mode.dart';
 import '../widgets/demo_lock.dart';
+import '../config/edition.dart';
 
 enum StudentContentModule { lesson, games }
 
@@ -889,7 +890,10 @@ class _LessonCompletionButtonState extends State<_LessonCompletionButton> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            reward.alreadyRewarded
+            // ‏النسخةُ المفتوحة: تهنئةٌ بلا جواهر ولا XP.
+            openEditionActive
+                ? tr('open.lessonDone')
+                : reward.alreadyRewarded
                 ? tr('content.lessonRewarded')
                 : tr('content.lessonReward') +
                     (reward.xp > 0
@@ -986,6 +990,8 @@ class _LessonCompletionButtonState extends State<_LessonCompletionButton> {
                         ? Icons.hourglass_empty_rounded
                         : _completed
                             ? Icons.verified_rounded
+                            : openEditionActive
+                            ? Icons.task_alt_rounded
                             : Icons.diamond_rounded,
                     color: Colors.white,
                     size: 19,
@@ -999,10 +1005,10 @@ class _LessonCompletionButtonState extends State<_LessonCompletionButton> {
                       tr(empty
                           ? 'content.noLessonYet'
                           : _completed
-                              ? 'content.rewardTaken'
+                              ? (openEditionActive ? 'open.lessonDone' : 'content.rewardTaken')
                               : _saving
                                   ? 'content.savingCompletion'
-                                  : 'content.finishLesson'),
+                                  : (openEditionActive ? 'open.finishLesson' : 'content.finishLesson')),
                       maxLines: 1,
                       style: const TextStyle(
                         color: Colors.white,
@@ -1054,10 +1060,12 @@ class _GamesModule extends StatelessWidget {
   static int requiredLevelFor(int index) =>
       GameUnlockRule.requiredLevelFor(index);
   // ‏الزائر: لعبتُه الواحدة مفتوحةٌ بلا مستوى — مستواه صفرٌ دائماً.
-  static bool isUnlocked(int index, int level) =>
-      DemoMode.active ? index < DemoMode.entertainmentGames : GameUnlockRule.isUnlocked(index, level);
-  static int unlockedCount(int level) =>
-      DemoMode.active ? DemoMode.entertainmentGames : GameUnlockRule.unlockedCount(level);
+  // ‏النسخةُ المفتوحة: كلُّ الألعاب مفتوحةٌ مباشرة، بلا مستوى ولا XP.
+  static bool isUnlocked(int index, int level) => openEditionActive ||
+      (DemoMode.active ? index < DemoMode.entertainmentGames : GameUnlockRule.isUnlocked(index, level));
+  static int unlockedCount(int level) => openEditionActive
+      ? 1 << 30
+      : DemoMode.active ? DemoMode.entertainmentGames : GameUnlockRule.unlockedCount(level);
 
   @override
   Widget build(BuildContext context) {
@@ -1096,8 +1104,11 @@ class _GamesModule extends StatelessWidget {
         //
         // والبوّابة بلا عدّادٍ بابٌ مغلق، فالشريط تحتها يقول أين هو
         // وكم بقي.
+        // ‏النسخةُ المفتوحة: لا مستوى ولا عدّادَ XP فوق الألعاب.
+        if (!openEditionActive) ...[
         _ArcadeProgress(stats: gamification, total: games.length),
         const SizedBox(height: 16),
+        ],
         // شبكة لا قائمة: بطاقتان في عرض الهاتف وثلاث على الشاشة الواسعة،
         // فتُرى الألعاب معاً كرفّ ألعاب يختار منه الطفل، لا كسطور متتابعة
         // يقرؤها سطراً سطراً.

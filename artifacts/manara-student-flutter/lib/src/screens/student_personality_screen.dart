@@ -15,6 +15,7 @@ import '../widgets/portal_watermark.dart';
 import '../widgets/student_experience.dart';
 import '../services/demo_mode.dart';
 import '../widgets/demo_lock.dart';
+import '../config/edition.dart';
 
 /// A child-friendly editor for the appearance stored with a student profile.
 ///
@@ -384,6 +385,8 @@ class _AppearancePreviewState extends State<_AppearancePreview>
                     : _animatedAvatarPreview(),
               ),
             ),
+            // ‏النسخةُ المفتوحة: لا مستوى ولا جواهر.
+            if (!openEditionActive)
             PositionedDirectional(
               top: 16,
               start: 16,
@@ -393,6 +396,7 @@ class _AppearancePreviewState extends State<_AppearancePreview>
                 color: StudentPalette.orange,
               ),
             ),
+            if (!openEditionActive)
             PositionedDirectional(
               top: 16,
               end: 16,

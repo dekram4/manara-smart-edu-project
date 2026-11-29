@@ -22,7 +22,8 @@ import '../widgets/student_mascot.dart';
 import '../widgets/voice_mic_button.dart';
 import '../config/edition.dart';
 import 'academic_selection_screen.dart';
-import 'open_entry_screen.dart';
+import '../services/open_edition_service.dart';
+import '../services/open_entry_flow.dart';
 import '../services/demo_mode.dart';
 import '../widgets/demo_ui.dart';
 
@@ -34,6 +35,8 @@ class LoginScreen extends StatefulWidget {
     this.savedAccounts,
     this.voiceListen,
     this.voicePrompt,
+    this.autoContinue = false,
+    this.openService,
     super.key,
   });
 
@@ -48,6 +51,12 @@ class LoginScreen extends StatefulWidget {
   /// استماعٌ مزيّف ([voiceListen]) وسؤالٌ صامت ([voicePrompt]).
   final VoiceListen? voiceListen;
   final Future<void> Function()? voicePrompt;
+
+  /// النسخةُ المفتوحة: يدخل وحده بالحساب المحفوظ عند فتح التطبيق (لا بعد خروج).
+  final bool autoContinue;
+
+  /// النسخةُ المفتوحة، للاختبار؛ وبلا قيمةٍ خادمُ [apiBaseUrl].
+  final OpenEditionService? openService;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -84,9 +93,74 @@ class _LoginScreenState extends State<LoginScreen> {
   /// ما يُقال للطفل تحت الميكروفون بعد أن تكلّم.
   String? _voiceNote;
 
+  /// «النسخة المفتوحة»: الشاشةُ نفسها بتصميمها، وبدل حقلَي الاسم وكلمة المرور
+  /// زرُّ «الدخول إلى التطبيق» ([_openEnter]).
+  bool get _open => openEditionActive;
+
+  OpenEntryFlow? get _flow {
+    final auth = widget.authService;
+    if (auth == null) return null;
+    return OpenEntryFlow(
+      auth: auth,
+      service: widget.openService ?? OpenEditionService(apiBaseUrl: widget.apiBaseUrl),
+      saved: _saved,
+    );
+  }
+
+  /// النسخةُ المفتوحة: حسابُ هذا الجهاز (أو حسابٌ تلقائيٌّ جديد)، ثم اختيارُ
+  /// المسار والصف والمادة والدرس.
+  Future<void> _openEnter() async {
+    if (_isLoading) return;
+    final flow = _flow;
+    if (flow == null) {
+      StudentSoundService.instance.play(StudentSoundCue.warning);
+      setState(() => _errorMessage = widget.initializationError ?? tr('open.joinFailed'));
+      return;
+    }
+    setState(() {
+      _isLoading = true;
+      _loginSucceeded = false;
+      _errorMessage = null;
+    });
+    try {
+      final student = await flow.signIn();
+      DemoMode.enterFor(student);
+      StudentSoundService.instance.play(StudentSoundCue.loginSuccess);
+      if (!mounted) return;
+      setState(() => _loginSucceeded = true);
+      await Navigator.of(context).pushReplacement(
+        StudentPageRoute<void>(
+          builder: (_) => AcademicSelectionScreen(
+            profile: student,
+            authService: widget.authService!,
+            apiBaseUrl: widget.apiBaseUrl,
+          ),
+        ),
+      );
+    } on OpenEditionException catch (error) {
+      StudentSoundService.instance.play(StudentSoundCue.warning);
+      if (mounted) setState(() => _errorMessage = error.message);
+    } on StudentAuthException catch (error) {
+      StudentSoundService.instance.play(StudentSoundCue.warning);
+      if (mounted) setState(() => _errorMessage = error.message);
+    } catch (_) {
+      StudentSoundService.instance.play(StudentSoundCue.warning);
+      if (mounted) setState(() => _errorMessage = tr('open.joinFailed'));
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _openAutoContinue() async {
+    final flow = _flow;
+    if (flow == null || await flow.savedAccount() == null || !mounted) return;
+    await _openEnter();
+  }
+
   @override
   void initState() {
     super.initState();
+    if (_open && widget.autoContinue) unawaited(_openAutoContinue());
     _usernameFocus.addListener(_onUsernameFocus);
     unawaited(_loadAccounts());
     // خلفيةُ الشاشة تبدأ مع ظهورها. وتُؤجَّل إلى ما بعد أوّل إطار كي لا
@@ -348,16 +422,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // ‏النسخةُ المفتوحة لا شاشةَ دخولٍ فيها: كلُّ خروجٍ يعود إلى بابها (بزرٍّ
-    // ‏واحد). وفي التطبيق الحالي [isOpenEdition] خطأٌ ثابت، فلا يتغيّر شيء.
-    if (isOpenEdition) {
-      return OpenEntryScreen(
-        authService: widget.authService,
-        initializationError: widget.initializationError,
-        apiBaseUrl: widget.apiBaseUrl,
-        savedAccounts: widget.savedAccounts,
-      );
-    }
     final isConfigured = widget.authService != null;
     // Read here, above the Scaffold, and deliberately not inside the
     // LayoutBuilder below: a Scaffold with resizeToAvoidBottomInset
@@ -729,8 +793,10 @@ class _LoginScreenState extends State<LoginScreen> {
                               StudentSoundService.instance.playTap();
                               setState(() => _hidePassword = !_hidePassword);
                             },
-                            onSubmit: _submit,
-                            onGuest: isConfigured ? _guest : null,
+                            // ‏النسخةُ المفتوحة: زرٌّ واحد بدل الحقلين، ولا زائر.
+                            openEdition: _open,
+                            onSubmit: _open ? _openEnter : _submit,
+                            onGuest: isConfigured && !_open ? _guest : null,
                             ),
                           ),
                         ),
@@ -757,7 +823,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     // ‏الدخولُ بالصوت: لمن حُفظ حسابُه على هذا الجهاز.
                     // ‏في الركن الأسفل: الشعارُ في الأعلى، والسبورةُ في الوسط.
-                    if (_accounts.isNotEmpty && !typing && !_loginSucceeded)
+                    if (_accounts.isNotEmpty && !typing && !_loginSucceeded && !_open)
                       Positioned(
                         bottom: 12,
                         left: 10,
@@ -920,7 +986,11 @@ class _BoardLoginForm extends StatelessWidget {
     required this.onTogglePassword,
     required this.onSubmit,
     this.onGuest,
+    this.openEdition = false,
   });
+
+  /// النسخةُ المفتوحة: بلا حقلَي الاسم وكلمة المرور — زرُّ «الدخول إلى التطبيق» وحده.
+  final bool openEdition;
 
   final GlobalKey<FormState> formKey;
   final bool isConfigured;
@@ -976,6 +1046,7 @@ class _BoardLoginForm extends StatelessWidget {
               ),
               ),
             ),
+            if (!openEdition) ...[
             const SizedBox(height: 8),
             _SolidField(
               key: const ValueKey('login-username'),
@@ -1020,6 +1091,7 @@ class _BoardLoginForm extends StatelessWidget {
                 ),
               ),
             ),
+            ],
             if (errorMessage != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -1049,6 +1121,7 @@ class _BoardLoginForm extends StatelessWidget {
                 depth: 4,
                 borderRadius: 24,
                 child: FilledButton.icon(
+                  key: openEdition ? const ValueKey('open-start') : null,
                   onPressed: isLoading ? null : onSubmit,
                   icon: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 180),
@@ -1074,13 +1147,14 @@ class _BoardLoginForm extends StatelessWidget {
                         ? tr('login.ready')
                         : isLoading
                             ? tr('login.checking')
-                            : tr('login.submit'),
+                            : tr(openEdition ? 'open.enter' : 'login.submit'),
                     maxLines: 1,
                   ),
                   style: FilledButton.styleFrom(
                     // Grew with the type so the taller caption is not
                     // pressed against the pill's edges.
-                    minimumSize: const Size.fromHeight(54),
+                    // ‏وفي النسخة المفتوحة أعلى: هو وحده على السبورة.
+                    minimumSize: Size.fromHeight(openEdition ? 64 : 54),
                     backgroundColor:
                         loginSucceeded ? const Color(0xFF3B9C70) : const Color(0xFFFF9F1C),
                     foregroundColor: Colors.white,

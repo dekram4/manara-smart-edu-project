@@ -682,11 +682,14 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
     StudentSoundService.instance.playCelebration(gems: gainedGems > 0);
     final phrase = StudentSoundService.instance.playEncouragementArabic();
 
+    // ‏النسخةُ المفتوحة لا تعرض الـXP ولا الجواهر: التشجيعُ وحده.
     final parts = <String>[];
-    if (gainedXp > 0) parts.add('+$gainedXp XP');
-    if (gainedGems > 0) parts.add(trf('home.gems', {'count': gainedGems}));
+    if (!openEditionActive) {
+      if (gainedXp > 0) parts.add('+$gainedXp XP');
+      if (gainedGems > 0) parts.add(trf('home.gems', {'count': gainedGems}));
+    }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$phrase ${parts.join(tr('home.and'))}')),
+      SnackBar(content: Text(parts.isEmpty ? phrase : '$phrase ${parts.join(tr('home.and'))}')),
     );
   }
 
@@ -1241,6 +1244,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
           // control that changes what every other card shows, so it says
           // what it does instead of leaving a student to guess at an
           // icon. It collapses to just the icon on a narrow bar.
+          // ‏وفي النسخة المفتوحة زرٌّ كبيرٌ تحت الشريط ([_OpenLessonBar]) بدلَه.
+          if (!openEditionActive)
           Padding(
             padding: EdgeInsets.symmetric(horizontal: narrowBar ? 0 : 4, vertical: 8),
             child: _loadingSelection
@@ -1294,7 +1299,17 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
         // Level, XP and gems live here and nowhere else — they used to be
         // printed three times over (avatar room, progress card, and the
         // card's own level pill).
-        bottom: PreferredSize(
+        // ‏النسخةُ المفتوحة: لا مستوى ولا XP ولا جواهر — زرُّ «تغيير الدرس» كبيراً
+        // ‏في مكانها، أبرزَ ما في الرأس.
+        bottom: openEditionActive
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(_OpenLessonBar.height),
+                child: _OpenLessonBar(
+                  loading: _loadingSelection,
+                  onPressed: _changeLesson,
+                ),
+              )
+            : PreferredSize(
           preferredSize: const Size.fromHeight(48),
           child: _TopStatsBar(
             stats: _gamification,
@@ -2689,6 +2704,40 @@ class _TowerGlowPainter extends CustomPainter {
   @override
   bool shouldRepaint(_TowerGlowPainter old) =>
       old.beacon != beacon || old.layer != layer;
+}
+
+/// «تغيير الدرس» كبيراً بارزاً تحت رأس الواجهة — في النسخة المفتوحة، مكانَ
+/// شارات المستوى والـXP والجواهر.
+class _OpenLessonBar extends StatelessWidget {
+  const _OpenLessonBar({required this.loading, required this.onPressed});
+
+  static const double height = 92;
+
+  final bool loading;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 14),
+      child: Center(
+        child: loading
+            ? const SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 3))
+            : FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Tooltip(
+                  message: tr('hub.changeLessonTooltip'),
+                  child: ChangeLessonButton(
+                    key: const ValueKey('open-change-lesson'),
+                    large: true,
+                    label: tr('hub.changeLesson'),
+                    onPressed: onPressed,
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
 }
 
 /// Level, XP and gems as three raised glass badges, centred in the top

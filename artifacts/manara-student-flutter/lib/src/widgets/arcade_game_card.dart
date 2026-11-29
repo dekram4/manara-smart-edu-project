@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../config/edition.dart';
 
 import '../l10n/student_strings.dart';
 import '../models/student_content.dart';
@@ -308,7 +309,8 @@ class _ArcadeGameCardState extends State<ArcadeGameCard>
                 emoji: widget.locked ? '🎮' : _badge, color: tint, size: 44),
           ),
         ),
-        if (!widget.locked)
+        // ‏نجومُ المستوى لا تظهر في النسخة المفتوحة.
+        if (!widget.locked && !openEditionActive)
           PositionedDirectional(
             end: 8,
             top: 8,

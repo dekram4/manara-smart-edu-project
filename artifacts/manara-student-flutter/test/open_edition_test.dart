@@ -12,9 +12,10 @@ import 'package:manara_student/src/config/edition.dart';
 import 'package:manara_student/src/l10n/student_strings.dart';
 import 'package:manara_student/src/models/student_profile.dart';
 import 'package:manara_student/src/screens/academic_selection_screen.dart';
-import 'package:manara_student/src/screens/open_entry_screen.dart';
+import 'package:manara_student/src/screens/login_screen.dart';
 import 'package:manara_student/src/screens/student_home_screen.dart';
 import 'package:manara_student/src/services/open_edition_service.dart';
+import 'package:manara_student/src/services/open_entry_flow.dart';
 import 'package:manara_student/src/services/saved_accounts.dart';
 import 'package:manara_student/src/services/student_auth_service.dart';
 import 'package:manara_student/src/services/student_settings.dart';
@@ -162,7 +163,8 @@ void main() {
     late StudentAuthService homeAuth;
     setUp(() => homeAuth = StudentAuthService(SupabaseClient('http://127.0.0.1:1', 'test-key'), apiBaseUrl: ''));
 
-    Future<List<String>> rail(WidgetTester tester) async {
+    /// البطاقاتُ الظاهرة، وما في رأس الواجهة: شاراتُ المستوى والجواهر، وزرُّ «تغيير الدرس» الكبير.
+    Future<({List<String> cards, bool stats, bool bigChangeLesson})> home(WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -182,46 +184,57 @@ void main() {
             .evaluate())
           (e.widget.key! as ValueKey<String>).value.replaceFirst('portal-tile-portal.', ''),
       ];
+      final stats = find.text(tr('home.level')).evaluate().isNotEmpty || find.text(tr('home.gem')).evaluate().isNotEmpty;
+      final big = find.byKey(const ValueKey('open-change-lesson')).evaluate().isNotEmpty;
       await tester.pumpWidget(const SizedBox());
-      return keys;
+      return (cards: keys, stats: stats, bigChangeLesson: big);
     }
 
-    testWidgets('النسخةُ العادية: البطاقاتُ الخمس ظاهرةٌ كما كانت', (tester) async {
-      final cards = await rail(tester);
-      expect(cards, containsAll(hidden));
+    testWidgets('النسخةُ العادية: البطاقاتُ الخمس والمستوى والجواهر كما كانت', (tester) async {
+      final view = await home(tester);
+      expect(view.cards, containsAll(hidden));
+      expect(view.stats, isTrue);
+      expect(view.bigChangeLesson, isFalse);
     });
 
     testWidgets('النسخةُ المفتوحة: تختفي الخمس وتبقى البقيّة', (tester) async {
       debugOverrideOpenEdition(true);
       addTearDown(() => debugOverrideOpenEdition(null));
-      final cards = await rail(tester);
+      final view = await home(tester);
       for (final card in hidden) {
-        expect(cards, isNot(contains(card)), reason: card);
+        expect(view.cards, isNot(contains(card)), reason: card);
       }
-      expect(cards, containsAll(['lesson', 'cinema', 'games', 'personality', 'quiz', 'study']));
+      expect(view.cards, containsAll(['lesson', 'cinema', 'games', 'personality', 'quiz', 'study']));
+      expect(view.stats, isFalse, reason: 'لا مستوى ولا XP ولا جواهر');
+      expect(view.bigChangeLesson, isTrue, reason: 'زرُّ «تغيير الدرس» كبيراً مكانَها');
     });
   });
 
-  group('باب النسخة المفتوحة', () {
+  group('شاشةُ الدخول في النسخة المفتوحة', () {
     // ‏خارج الاختبار: عميلُ Supabase يبدأ مؤقّتَ تجديدٍ دوريّاً حين يُنشأ.
     late _FakeAuth auth;
-    setUp(() => auth = _FakeAuth());
+    setUp(() {
+      auth = _FakeAuth();
+      debugOverrideOpenEdition(true);
+    });
+    tearDown(() => debugOverrideOpenEdition(null));
 
-    Future<_Server> pump(WidgetTester tester, SavedAccounts saved, {bool autoContinue = false, _Server? server}) async {
-      tester.view.physicalSize = const Size(800, 1280);
+    Future<_Server> pump(WidgetTester tester, SavedAccounts saved, {bool autoContinue = false, _Server? server, Size size = const Size(1280, 800)}) async {
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final fake = server ?? _Server();
       await tester.pumpWidget(MaterialApp(
-        home: OpenEntryScreen(
+        home: LoginScreen(
           authService: auth,
+          initializationError: null,
           apiBaseUrl: 'https://open.example',
           autoContinue: autoContinue,
           savedAccounts: saved,
-          service: OpenEditionService(apiBaseUrl: 'https://open.example', client: fake.client),
+          openService: OpenEditionService(apiBaseUrl: 'https://open.example', client: fake.client),
         ),
       ));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 350));
       return fake;
     }
 
@@ -230,36 +243,52 @@ void main() {
       await tester.pump(const Duration(seconds: 20));
     }
 
-    testWidgets('زرٌّ واحد بلا كتابة: يُنشئ حساباً تلقائياً ويدخل ويحفظه', (tester) async {
-      final saved = SavedAccounts();
-      final server = await pump(tester, saved);
-      expect(find.byKey(const ValueKey('open-entry')), findsOneWidget);
-      expect(find.text(trf('open.withTeacher', {'name': 'معلم الروضة داود سيد'})), findsOneWidget);
-      expect(find.byType(TextField), findsNothing, reason: 'لا اسمَ يُكتب');
+    testWidgets('تصميمُ شاشة الدخول نفسه، وبدل الحقلين زرٌّ واحد', (tester) async {
+      await pump(tester, SavedAccounts(), size: const Size(800, 1280));
+      expect(find.text('منارة المعرفة التعليمية'), findsWidgets, reason: 'الشعارُ واسمُ المنصّة كما في التطبيق القديم');
+      expect(find.text(tr('login.greeting')), findsOneWidget, reason: 'السبورةُ وتحيّتُها كما هي');
+      expect(find.byKey(const ValueKey('login-username')), findsNothing);
+      expect(find.byKey(const ValueKey('login-password')), findsNothing);
+      expect(find.byKey(const ValueKey('login-guest')), findsNothing);
+      expect(find.byKey(const ValueKey('voice-login')), findsNothing);
       expect(find.text(tr('open.enter')), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('open-start')));
-      await tester.pump(const Duration(milliseconds: 300));
-
-      expect(OpenEntryScreen.autoName, 'بطل الروضة');
-      expect(server.joins.single, {'name': 'بطل الروضة', 'grade': 'روضة منارة المعرفة'});
-      expect(auth.attempts, [('open_abc123', 'pw-xyz')]);
-      final accounts = await saved.load();
-      expect(accounts.single.username, 'open_abc123');
-      expect(await saved.passwordFor('open_abc123'), 'pw-xyz');
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.byType(AcademicSelectionScreen), findsOneWidget, reason: 'مباشرةً إلى اختيار المسار والصف والمادة');
+      expect(find.textContaining('منارة مفتوح'), findsNothing);
+      expect(find.textContaining('معلم الروضة داود سيد'), findsNothing);
       await settle(tester);
     });
 
-    testWidgets('حسابٌ محفوظ: الزرُّ يعود إليه ولا يُنشئ غيره', (tester) async {
+    testWidgets('النسخةُ العادية: الحقلان كما كانا ولا زرَّ للنسخة المفتوحة', (tester) async {
+      debugOverrideOpenEdition(null);
+      await pump(tester, SavedAccounts());
+      expect(find.byKey(const ValueKey('login-username')), findsOneWidget);
+      expect(find.byKey(const ValueKey('login-password')), findsOneWidget);
+      expect(find.byKey(const ValueKey('open-start')), findsNothing);
+      await settle(tester);
+    });
+
+    testWidgets('الزرّ: حسابٌ تلقائيّ «بطل الروضة» يُحفظ، ثم اختيارُ المسار والصف', (tester) async {
+      final saved = SavedAccounts();
+      final server = await pump(tester, saved);
+      await tester.tap(find.byKey(const ValueKey('open-start')));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(OpenEntryFlow.autoName, 'بطل الروضة');
+      expect(server.joins.single, {'name': 'بطل الروضة', 'grade': 'روضة منارة المعرفة'});
+      expect(auth.attempts, [('open_abc123', 'pw-xyz')]);
+      expect((await saved.load()).single.username, 'open_abc123');
+      expect(await saved.passwordFor('open_abc123'), 'pw-xyz');
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(AcademicSelectionScreen), findsOneWidget);
+      await settle(tester);
+    });
+
+    testWidgets('حسابٌ محفوظ: الزرُّ يعود إليه ولا يُنشئ غيره، ولا دخولَ تلقائيَّ بعد خروج', (tester) async {
       final saved = SavedAccounts();
       await saved.save(const SavedAccount(username: 'open_abc123', displayName: 'بطل الروضة'), 'pw-xyz');
-      // ‏حسابٌ من التطبيق الحالي على الجهاز نفسه لا يُستعمل هنا.
       await saved.save(const SavedAccount(username: 'sara', displayName: 'سارة'), 'old');
       final server = await pump(tester, saved);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(auth.attempts, isEmpty, reason: 'لا دخولَ تلقائيَّ بعد خروج');
+      expect(auth.attempts, isEmpty);
       await tester.tap(find.byKey(const ValueKey('open-start')));
       await tester.pump(const Duration(milliseconds: 300));
       expect(auth.attempts, [('open_abc123', 'pw-xyz')]);
@@ -267,7 +296,7 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('عند فتح التطبيق: الحسابُ المحفوظ يدخل وحده بلا لمسة', (tester) async {
+    testWidgets('عند فتح التطبيق: الحسابُ المحفوظ يدخل وحده', (tester) async {
       final saved = SavedAccounts();
       await saved.save(const SavedAccount(username: 'open_abc123', displayName: 'بطل الروضة'), 'pw-xyz');
       final server = await pump(tester, saved, autoContinue: true);
@@ -294,20 +323,16 @@ void main() {
       await pump(tester, SavedAccounts(), server: _Server()..status = 503);
       await tester.tap(find.byKey(const ValueKey('open-start')));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byKey(const ValueKey('open-error')), findsOneWidget);
+      expect(find.text('النسخة المفتوحة غير مُعدّة بعد'), findsOneWidget);
       expect(find.byKey(const ValueKey('open-start')), findsOneWidget);
       await settle(tester);
     });
 
-    testWidgets('على الهاتف والتابلت: البطاقةُ تتّسع بلا فيضان', (tester) async {
-      for (final size in const [Size(360, 640), Size(820, 1180), Size(1366, 1024)]) {
-        tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1;
-        await pump(tester, SavedAccounts());
-        tester.view.physicalSize = size;
-        await tester.pump();
+    testWidgets('على الهاتف والتابلت: بلا فيضان', (tester) async {
+      for (final size in const [Size(360, 740), Size(740, 360), Size(800, 1280), Size(1280, 800)]) {
+        await pump(tester, SavedAccounts(), size: size);
         expect(tester.takeException(), isNull, reason: '$size');
-        expect(tester.getSize(find.byKey(const ValueKey('open-entry'))).width, lessThanOrEqualTo(480));
+        expect(find.byKey(const ValueKey('open-start')), findsOneWidget, reason: '$size');
         await settle(tester);
       }
     });

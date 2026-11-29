@@ -4,6 +4,7 @@ import '../theme/motion.dart';
 
 import '../models/academic_context.dart';
 import '../models/cinema_unlock.dart';
+import '../config/edition.dart';
 import '../models/student_content.dart';
 import '../models/student_gamification.dart';
 import '../models/student_profile.dart';
@@ -47,13 +48,16 @@ class _StudentCinemaScreenState extends State<StudentCinemaScreen> {
   String? _error;
   bool _checkingLocked = false;
 
-  int get _unlockedVideoCount => DemoMode.active
+  // ‏النسخةُ المفتوحة: كلُّ الفيديوهات مفتوحةٌ مباشرة، بلا جواهر.
+  int get _unlockedVideoCount => openEditionActive
+      ? _videos.length
+      : DemoMode.active
       ? math.min(DemoMode.cinemaVideos, _videos.length)
       : CinemaUnlockRules.unlockedCount(_gamification.gems);
 
   /// الزائر: الفيديو الأوّلُ مفتوحٌ بلا جواهر — الجواهرُ لا تفتح له شيئاً.
-  bool _isUnlocked(int index) =>
-      DemoMode.active ? index < DemoMode.cinemaVideos : CinemaUnlockRules.isUnlocked(index, _gamification.gems);
+  bool _isUnlocked(int index) => openEditionActive ||
+      (DemoMode.active ? index < DemoMode.cinemaVideos : CinemaUnlockRules.isUnlocked(index, _gamification.gems));
 
   @override
   void initState() {
@@ -296,6 +300,8 @@ class _StudentCinemaScreenState extends State<StudentCinemaScreen> {
             dark: true,
           ),
           const SizedBox(height: 12),
+          // ‏النسخةُ المفتوحة: لا جواهرَ ولا عدّادَ فتح — كلُّها مفتوحة.
+          if (!openEditionActive) ...[
           // Two translucent capsules instead of one solid blue slab, so
           // the gem count and the unlock count read as separate facts.
           Center(
@@ -331,6 +337,7 @@ class _StudentCinemaScreenState extends State<StudentCinemaScreen> {
               fontWeight: FontWeight.w700,
             ),
           ),
+          ],
           const SizedBox(height: 18),
         ],
             ),

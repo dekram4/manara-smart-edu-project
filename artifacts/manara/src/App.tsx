@@ -456,15 +456,9 @@ const App: React.FC = () => {
   const renderView = () => {
     // ‏النسخةُ المفتوحة: لا شاشةَ أدوار ولا مشرفَ ولا وليَّ أمر — بوابةُ المعلم
     // ‏الوحيد، ولوحتُه تعرض دخولَه حتى يدخل.
+    // ‏بلا شريطٍ يسمّي النسخةَ أو المعلم: البوابةُ كبوابة المعلم في النسخة العادية.
     if (isOpenEdition(edition)) {
-      return (
-        <>
-          <div className="bg-indigo-900 text-white text-center text-sm font-bold py-2 px-4" data-testid="open-edition-banner">
-            النسخة المفتوحة — بوابة {edition?.teacherName || 'المعلم'}
-          </div>
-          <TeacherDashboard key="open-edition-teacher" onLogout={leaveRole} />
-        </>
-      );
+      return <TeacherDashboard key="open-edition-teacher" onLogout={leaveRole} />;
     }
     switch (mainView) {
       case 'admin':
