@@ -1,6 +1,7 @@
 ﻿import 'package:flutter/widgets.dart';
 
 import '../services/student_settings.dart';
+import '../config/edition.dart';
 
 /// The app's text in both languages, in one place.
 ///
@@ -2699,6 +2700,12 @@ class StudentStrings {
   static bool has(String key) => _ar.containsKey(key) || _en.containsKey(key);
 
   static String of(String key) {
+    // ‏النسخةُ المفتوحة لا جواهرَ فيها: نصوصٌ بلا دعوةٍ إلى كسبها ولا إعلانٍ عنه
+    // ‏([_openAr]/[_openEn]). وفي النسخة العادية لا يُقرأ منها شيء.
+    if (openEditionActive) {
+      final open = (StudentSettings.isArabic ? null : _openEn[key]) ?? _openAr[key];
+      if (open != null) return open;
+    }
     if (!StudentSettings.isArabic) {
       final english = _en[key];
       if (english != null) return english;
@@ -2720,6 +2727,58 @@ class StudentStrings {
     }
     return text;
   }
+
+  /// نصوصُ النسخة المفتوحة: ما يذكر الجواهر أو يعد بها أو يعلن كسبها، بصيغةٍ
+  /// بلا جواهر. تحلّ محلّ نصوص [_ar]/[_en] حين [openEditionActive] وحده.
+  static const Map<String, String> _openAr = {
+    'portal.study.sub': 'خريطة • مغامرة • لعب',
+    'portal.study.desc': 'شوف درسك خريطة، وبعدها خض مغامرة فيه.',
+    'portal.recite.sub': 'استمع • سمّع • ردّد',
+    'portal.write.sub': 'تتبّع • اكتب • تعلّم',
+    'portal.write.desc': 'تعلّم كتابة الحروف والأرقام بإصبعك!',
+    'portal.games.desc': 'تعلّم والعب واستمتع.',
+    'study.section.story': 'قرّر في مواقف من الحياة',
+    'study.trace.badge': '✨ العب وتعلّم!',
+    'quran.badge': '✨ سمِّع وتعلّم!',
+    'quran.gems': 'أحسنت! 🌟',
+    'study.quiz.practice': 'جولة تدريب 🔄',
+    'study.games.reward': '⭐ {points}',
+    'study.gemNow': 'أحسنت! 🌟',
+    'study.earned': 'ممتاز يا بطل! 🎉',
+    'study.noRepeat': 'خضت هذا الدرس من قبل — هذه للتدريب 🔄',
+    'study.noGems': 'خلصت المغامرة! 🎉',
+    'quiz.practiceOnly': 'هذا الدرس مُنجَز مسبقاً — اللعب للتدريب 🔄',
+    'reward.earned': 'أحسنت! أنهيت الاختبار 🎉',
+    'reward.levelUp': '',
+    'content.lessonReward': 'أحسنت! أنهيت هذا الدرس 🎉',
+    'content.finishLesson': 'أنهيت الدرس 🎉',
+  };
+
+  static const Map<String, String> _openEn = {
+    'portal.study.sub': 'Map • Adventure • Play',
+    'portal.study.desc': 'See your lesson as a map, then play an adventure in it.',
+    'portal.recite.sub': 'Listen • Recite • Repeat',
+    'portal.write.sub': 'Trace • Write • Learn',
+    'portal.write.desc': 'Learn to write letters and numbers with your finger!',
+    'portal.games.desc': 'Play, learn and have fun.',
+    'study.section.story': 'Make choices in real-life moments',
+    'study.trace.badge': '✨ Play & learn!',
+    'quran.badge': '✨ Recite & learn!',
+    'quran.gems': 'Well done! 🌟',
+    'study.quiz.practice': 'Practice round 🔄',
+    'study.gemNow': 'Well done! 🌟',
+    'study.earned': 'Great job, champion! 🎉',
+    'study.noRepeat': 'You did this lesson before — this one is practice 🔄',
+    'study.noGems': 'Adventure complete! 🎉',
+    'quiz.practiceOnly': 'This lesson is already done — playing is for practice 🔄',
+    'reward.earned': 'Well done! You finished the quiz 🎉',
+    'content.lessonReward': 'Well done! You finished this lesson 🎉',
+    'content.finishLesson': 'I finished the lesson 🎉',
+  };
+
+  /// For tests: the open-edition overrides.
+  @visibleForTesting
+  static Map<String, String> get openOverrides => _openAr;
 
   /// Every key defined, for tests that check the two tables agree.
   @visibleForTesting

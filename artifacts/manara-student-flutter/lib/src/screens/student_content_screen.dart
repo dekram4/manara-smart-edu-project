@@ -153,7 +153,8 @@ class _StudentContentScreenState extends State<StudentContentScreen>
     final earnedNewReward =
         stats.xp > previous.xp || stats.gems > previous.gems;
     setState(() => _gamification = stats);
-    if (!earnedNewReward) return;
+    // ‏النسخةُ المفتوحة: لا احتفالَ بكسب جواهر أو XP.
+    if (!earnedNewReward || openEditionActive) return;
     if (!(MediaQuery.maybeOf(context)?.disableAnimations ?? false)) {
       _rewardController.play();
     }

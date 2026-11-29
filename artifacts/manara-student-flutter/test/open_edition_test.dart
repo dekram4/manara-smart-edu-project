@@ -144,6 +144,20 @@ void main() {
     });
   });
 
+  test('نصوصُ الجواهر: بلا جواهر في المفتوحة، وكما هي في العادية', () {
+    expect(trf('reward.earned', {'xp': 10, 'gems': 2}), contains('جوهرة'));
+    expect(tr('portal.write.desc'), contains('جوهرة'));
+    debugOverrideOpenEdition(true);
+    addTearDown(() => debugOverrideOpenEdition(null));
+    for (final key in StudentStrings.openOverrides.keys) {
+      final text = trf(key, {'xp': 10, 'gems': 2, 'points': 3, 'n': 1});
+      expect(text, isNot(contains('جوهر')), reason: key);
+      expect(text, isNot(contains('جواهر')), reason: key);
+      expect(text, isNot(contains('💎')), reason: key);
+      expect(StudentStrings.keys, contains(key), reason: '$key مفتاحٌ موجودٌ في التطبيق');
+    }
+  });
+
   group('بطاقاتُ النسخة المفتوحة', () {
     const hidden = ['solver', 'chat', 'tutor', 'meeting', 'challenge'];
 

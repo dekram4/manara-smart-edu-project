@@ -662,6 +662,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
     StudentGamification updated,
   ) {
     if (!mounted) return;
+    // ‏النسخةُ المفتوحة: لا احتفالَ ولا تصفيقَ ولا رسالةَ بكسب جواهر أو XP.
+    if (openEditionActive) return;
     // ما انتظر من قبل يُحسب معه: احتفالٌ واحدٌ بالحصيلة كلّها.
     final from = _pendingFrom ?? previous;
     final gainedXp = updated.xp - from.xp;

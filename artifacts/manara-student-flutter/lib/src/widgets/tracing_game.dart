@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:confetti/confetti.dart';
 import 'package:flutter/gestures.dart';
+import '../config/edition.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -885,7 +886,8 @@ class TracingGameState extends State<TracingGame> with SingleTickerProviderState
                   _cheer!,
                   style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white),
                 ),
-                if (_gemEarned) ...[
+                // ‏النسخةُ المفتوحة لا تعرض الجواهر.
+                if (_gemEarned && !openEditionActive) ...[
                   const SizedBox(width: 10),
                   Container(
                     key: const ValueKey('tracing-gem'),

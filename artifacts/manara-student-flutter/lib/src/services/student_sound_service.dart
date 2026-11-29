@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import '../config/edition.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/student_strings.dart';
@@ -1266,7 +1267,11 @@ class StudentSoundService with WidgetsBindingObserver {
   /// نغمة `success-reward.wav` للجوهرة والمستوى أُزيل.
 
   /// كسبُ جواهر جديدة: صوتُ الجواهر وخلفه التصفيق ([playGems]).
-  void playReward() => playGems();
+  /// نغمةُ الجواهر. والنسخةُ المفتوحة لا جواهرَ فيها، فلا نغمة.
+  void playReward() {
+    if (openEditionActive) return;
+    playGems();
+  }
 
   /// صوتُ الجواهر: «جواهر.mp3» منسوخاً إلى المشروع باسمٍ لاتيني.
   static const gemsClip = 'audio/encouragement/jawaher.mp3';

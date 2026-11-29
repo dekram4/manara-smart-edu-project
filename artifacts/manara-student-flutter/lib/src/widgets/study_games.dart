@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
+import '../config/edition.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1539,12 +1540,14 @@ class _RewardPopupState extends State<_RewardPopup> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (gems > 0 || points > 0)
+                  if ((gems > 0 && !openEditionActive) || points > 0)
                     Wrap(
                       alignment: WrapAlignment.center,
                       spacing: 10,
                       runSpacing: 8,
                       children: [
+                        // ‏النسخةُ المفتوحة لا تعرض الجواهر.
+                        if (!openEditionActive)
                         _CountUp(
                           value: gems,
                           builder: (n) => trf('study.games.gems', {'n': n}),
