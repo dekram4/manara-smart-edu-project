@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -137,6 +138,12 @@ void main() {
       expect(gradle, contains('System.getenv("MANARA_EDITION")'));
       expect(gradle, contains('(isOpenEdition ? "com.manara.open" : "com.manara.student")'));
       expect(gradle, contains('isOpenEdition ? "@mipmap/ic_launcher_open" : "@mipmap/ic_launcher"'));
+      // ‏الاسمُ الظاهر «منارة المعرفة» في النسختين، ولا «منارة مفتوح» في أيّ مكان.
+      expect(gradle, contains('appLabel: System.getenv("MANARA_APP_LABEL")?.trim() ?: "منارة المعرفة"'));
+      expect(gradle, isNot(contains('منارة مفتوح')));
+      final workflow = File('../../.github/workflows/build-open-apk.yml').readAsStringSync();
+      expect(workflow, contains(r'if [ "$LABEL" != "منارة المعرفة" ]; then'));
+      expect(workflow, isNot(contains('منارة مفتوح')));
       final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
       expect(manifest, contains(r'android:icon="${appIcon}"'));
       expect(manifest, contains(r'android:label="${appLabel}"'));
@@ -339,6 +346,33 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('النسخة المفتوحة غير مُعدّة بعد'), findsOneWidget);
       expect(find.byKey(const ValueKey('open-start')), findsOneWidget);
+      await settle(tester);
+    });
+
+    testWidgets('الجوّال الصغير: «الدخول إلى التطبيق» كاملةً داخل الزرّ', (tester) async {
+      for (final size in const [Size(320, 640), Size(360, 740), Size(640, 320)]) {
+        await pump(tester, SavedAccounts(), size: size);
+        final label = find.text(tr('open.enter'));
+        expect(label, findsOneWidget, reason: '$size');
+        final button = tester.getRect(find.byKey(const ValueKey('open-start')));
+        final text = tester.getRect(label);
+        expect(text.left, greaterThanOrEqualTo(button.left), reason: '$size');
+        expect(text.right, lessThanOrEqualTo(button.right), reason: '$size');
+        // ‏مرسومٌ كلُّه في سطرٍ واحد: لا قصَّ ولا التفاف.
+        final paragraph = tester.renderObject<RenderParagraph>(label);
+        expect(paragraph.didExceedMaxLines, isFalse, reason: '$size');
+        await settle(tester);
+      }
+    });
+
+    testWidgets('التابلت: الزرُّ ثابتٌ لا يهتزّ ولا يطفو', (tester) async {
+      await pump(tester, SavedAccounts(), size: const Size(1280, 800));
+      final button = find.byKey(const ValueKey('open-start'));
+      final first = tester.getRect(button);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.getRect(button), first, reason: 'بعد ${(i + 1) * 400}ms');
+      }
       await settle(tester);
     });
 

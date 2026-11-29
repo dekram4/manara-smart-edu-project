@@ -65,8 +65,9 @@ android {
         // ‏أعلاه) فـ com.manara.open: تطبيقٌ ثانٍ يُثبَّت بجانبه، لا تحديثٌ له.
         applicationId = System.getenv("MANARA_APP_ID")?.trim() ?: (isOpenEdition ? "com.manara.open" : "com.manara.student")
         manifestPlaceholders += [
-            appLabel: System.getenv("MANARA_APP_LABEL")?.trim() ?: (isOpenEdition ? "منارة مفتوح" : "منارة المعرفة"),
-            // ‏أيقونةٌ زمرّديةٌ بشريط «OPEN» للنسخة المفتوحة، تُعرف بجانب أيقونة التطبيق الحالي.
+            appLabel: System.getenv("MANARA_APP_LABEL")?.trim() ?: "منارة المعرفة",
+            // ‏الاسمُ «منارة المعرفة» في النسختين، والنسخةُ المفتوحة تُعرف بأيقونتها:
+            // ‏زمرّديةٌ بإطارٍ ذهبيّ وشريطٍ عليه «منارة المعرفة».
             appIcon: isOpenEdition ? "@mipmap/ic_launcher_open" : "@mipmap/ic_launcher"
         ]
         // You can update the following values to match your application needs.

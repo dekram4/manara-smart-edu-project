@@ -5,7 +5,7 @@ name: Build Student Open APK
 #     فلا يُطلقها دفعٌ إلى main ولا إلى أيّ فرع.
 #   • مفاتيحها أسرارٌ خاصّة بها (OPEN_*) لقاعدة manara-open-app وخادمها، ولا
 #     تقرأ أسرار التطبيق الحالي (SUPABASE_URL، API_BASE_URL…) أبداً.
-#   • معرّفُها com.manara.open واسمُها «منارة مفتوح» وأيقونتُها زمرّديةٌ بشريط OPEN:
+#   • معرّفُها com.manara.open واسمُها «منارة المعرفة» وأيقونتُها زمرّديةٌ بإطارٍ ذهبيّ:
 #     يُثبَّت بجانب التطبيق الحالي ولا يحلّ محلّه، فلا يسأل أندرويد «تحديث؟».
 #     وبمفتاح التوقيع نفسه.
 #   • Gradle يعرف النسخةَ بثلاث طرق (android/app/build.gradle): --dart-define
@@ -135,9 +135,11 @@ jobs:
           fi
           BADGING=$("$AAPT2" dump badging "$APK")
           echo "$BADGING" | grep -E "^application-label:|^application: " || true
-          # ‏تحذيرٌ لا خطأ: أدواتُ الإصدار قد تختصر مساراتِ الموارد فلا يظهر الاسم.
-          if ! echo "$BADGING" | grep -q "منارة مفتوح"; then
-            echo "::warning::اسمُ التطبيق ليس «منارة مفتوح» كما يُتوقّع."
+          LABEL=$(echo "$BADGING" | sed -n "s/^application-label:'\(.*\)'$/\1/p" | head -1)
+          echo "label: $LABEL"
+          if [ "$LABEL" != "منارة المعرفة" ]; then
+            echo "::error::اسمُ التطبيق «$LABEL» وليس «منارة المعرفة»."
+            exit 1
           fi
           rm -f android/key.properties android/app/manara-release.jks
         working-directory: artifacts/manara-student-flutter
@@ -160,7 +162,7 @@ jobs:
             gh release upload "$TAG" manara-open.apk --clobber
           else
             gh release create "$TAG" manara-open.apk \
-              --title "منارة المفتوحة $TAG" \
+              --title "منارة المعرفة (النسخة المفتوحة) $TAG" \
               --notes "النسخة المفتوحة — بناءٌ يدوي من ${GITHUB_SHA::7}." \
               --latest=false
           fi

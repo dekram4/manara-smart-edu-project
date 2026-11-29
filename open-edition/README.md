@@ -12,7 +12,7 @@
 | خدمة Railway | الحالية، **لا تُمسّ** | خدمةٌ **جديدة** من المستودع نفسه |
 | المتغيّر `MANARA_EDITION` | غائب ← `standard` | `open` |
 | الويب | شاشةُ الأدوار الثلاثة | بوابةُ المعلم الوحيد |
-| تطبيق الطالب | `com.manara.student` | `com.manara.open` «منارة المفتوحة» |
+| تطبيق الطالب | `com.manara.student` | `com.manara.open` «منارة المعرفة» (أيقونةٌ زمرّدية) |
 | بناءُ APK | `build-student-apk.yml` | `build-open-apk.yml` (يدوي فقط) |
 | الإصدار | `v1.1.x` (Latest) | `open-v1.1.x` (ليس Latest أبداً) |
 

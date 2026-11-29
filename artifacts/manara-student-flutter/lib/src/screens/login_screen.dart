@@ -615,8 +615,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   offset: Offset(0, -lift),
                   // ‏السبورةُ تطفو وتتأرجح بخفّة — المشهدُ والحقولُ والبطلان
                   // ‏كتلةً واحدة — وتسكن ما دام الطالب يكتب.
+                  // ‏النسخةُ المفتوحة: المشهدُ ثابت — طفوُ السبورة وزرِّها معاً بدا على
+                  // ‏التابلت اهتزازاً لا يريح.
                   child: LivelyFloatScope(
-                  enabled: !typing,
+                  enabled: !typing && !_open,
                   child: Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -673,7 +675,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         children: [
                           // ‏الشعارُ يتمايل بهدوء — تحويلٌ لا يغيّر موضعَه في الحساب.
                           LivelyBob(
-                            amplitude: 3,
+                            amplitude: _open ? 0 : 3,
+                            tilt: _open ? 0 : 0.03,
                             child: DecoratedBox(
                               decoration: const BoxDecoration(
                                 shape: BoxShape.circle,
@@ -1111,6 +1114,14 @@ class _BoardLoginForm extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 8),
+            // ‏النسخةُ المفتوحة: زرُّ «الدخول إلى التطبيق» وحده ([_OpenEnterButton]).
+            if (openEdition)
+              _OpenEnterButton(
+                isLoading: isLoading,
+                loginSucceeded: loginSucceeded,
+                onPressed: onSubmit,
+              )
+            else
             // ‏هالةٌ تنبض حول زرّ الدخول تدعو إليه — ظلٌّ لا يغيّر مقاسه.
             LivelyPulseGlow(
               radius: 28,
@@ -1197,6 +1208,147 @@ class _BoardLoginForm extends StatelessWidget {
             ],
           ],
         ),
+    );
+  }
+}
+
+/// زرُّ «الدخول إلى التطبيق» في النسخة المفتوحة.
+///
+/// ── ثابتٌ لا يهتزّ ──
+/// تدرّجٌ برتقاليٌّ ذهبيّ بحافّةٍ بيضاء، وظلٌّ ناعم، وتوهّجٌ هادئٌ يتنفّس حوله
+/// (ظلٌّ لا يحرّك الزرّ ولا يغيّر مقاسه)، وينخفض قليلاً تحت الإصبع. ولا طفوَ
+/// ولا تمايلَ: المشهدُ حوله ساكنٌ في هذه النسخة.
+///
+/// ── والنصُّ كاملٌ دائماً ──
+/// «الدخول إلى التطبيق» أطولُ من «دخول»، وعلى الجوّال الصغير كان يُقصّ إلى
+/// «الدخول إلى». فهو في [FittedBox] يصغر حتى يسع، ولا يُقصّ ولا يلتفّ.
+class _OpenEnterButton extends StatefulWidget {
+  const _OpenEnterButton({required this.isLoading, required this.loginSucceeded, required this.onPressed});
+
+  final bool isLoading;
+  final bool loginSucceeded;
+  final Future<void> Function() onPressed;
+
+  @override
+  State<_OpenEnterButton> createState() => _OpenEnterButtonState();
+}
+
+class _OpenEnterButtonState extends State<_OpenEnterButton> with SingleTickerProviderStateMixin {
+  late final AnimationController _glow = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+  bool _down = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final still = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (still) {
+      _glow
+        ..stop()
+        ..value = 0.5;
+    } else if (!_glow.isAnimating) {
+      _glow.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _glow.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final done = widget.loginSucceeded;
+    final colors = done
+        ? const [Color(0xFF34D399), Color(0xFF059669)]
+        : const [Color(0xFFFFC14D), Color(0xFFFF8A00)];
+    final label = done
+        ? tr('login.ready')
+        : widget.isLoading
+            ? tr('login.checking')
+            : tr('open.enter');
+    final enabled = !widget.isLoading && !done;
+    return AnimatedBuilder(
+      animation: _glow,
+      builder: (context, child) {
+        final t = Curves.easeInOut.transform(_glow.value);
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(40),
+            boxShadow: [
+              // ‏ظلٌّ ناعمٌ ثابت يرفع الزرّ عن السبورة.
+              BoxShadow(color: colors.last.withValues(alpha: 0.45), blurRadius: 14, offset: const Offset(0, 6)),
+              // ‏وتوهّجٌ هادئ يتنفّس — لونٌ وظلّ، لا حركة.
+              BoxShadow(color: colors.first.withValues(alpha: 0.18 + 0.22 * t), blurRadius: 18 + 10 * t, spreadRadius: 1 + 2 * t),
+            ],
+          ),
+          child: child,
+        );
+      },
+      child: AnimatedScale(
+        scale: _down ? 0.97 : 1,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors),
+            borderRadius: BorderRadius.circular(40),
+            border: Border.all(color: Colors.white, width: 2.5),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: const ValueKey('open-start'),
+              customBorder: const StadiumBorder(),
+              splashColor: Colors.white24,
+              highlightColor: Colors.white10,
+              onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+              onTapCancel: () => setState(() => _down = false),
+              onTap: enabled
+                  ? () {
+                      setState(() => _down = false);
+                      unawaited(widget.onPressed());
+                    }
+                  : null,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 64),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (widget.isLoading && !done)
+                            const SizedBox.square(
+                              dimension: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2.6, color: Colors.white),
+                            )
+                          else
+                            Icon(done ? Icons.celebration_rounded : Icons.login_rounded, color: Colors.white, size: 28),
+                          const SizedBox(width: 10),
+                          Text(
+                            label,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900,
+                              shadows: [Shadow(color: Color(0x66000000), blurRadius: 4, offset: Offset(0, 2))],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1318,7 +1470,8 @@ class _LandscapeBrand extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               LivelyBob(
-                amplitude: 2,
+                amplitude: openEditionActive ? 0 : 2,
+                tilt: openEditionActive ? 0 : 0.03,
                 child: DecoratedBox(
                 decoration: const BoxDecoration(
                   shape: BoxShape.circle,
