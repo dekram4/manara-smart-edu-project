@@ -1,12 +1,15 @@
-name: Build Open Edition APK
+name: Build Student Open APK
 
 # ‏«النسخة المفتوحة» من تطبيق الطالب — مستقلّةٌ عن سير عمل التطبيق الحالي:
-#   • تُبنى يدوياً فقط (Actions → Build Open Edition APK → Run workflow)،
+#   • تُبنى يدوياً فقط (Actions → Build Student Open APK → Run workflow)،
 #     فلا يُطلقها دفعٌ إلى main ولا إلى أيّ فرع.
 #   • مفاتيحها أسرارٌ خاصّة بها (OPEN_*) لقاعدة manara-open-app وخادمها، ولا
 #     تقرأ أسرار التطبيق الحالي (SUPABASE_URL، API_BASE_URL…) أبداً.
-#   • معرّفُها com.manara.open واسمُها «منارة المفتوحة»: يُثبَّت بجانب التطبيق
-#     الحالي ولا يحلّ محلّه. وبمفتاح التوقيع نفسه.
+#   • معرّفُها com.manara.open واسمُها «منارة مفتوح» وأيقونتُها زمرّديةٌ بشريط OPEN:
+#     يُثبَّت بجانب التطبيق الحالي ولا يحلّ محلّه، فلا يسأل أندرويد «تحديث؟».
+#     وبمفتاح التوقيع نفسه.
+#   • Gradle يعرف النسخةَ بثلاث طرق (android/app/build.gradle): --dart-define
+#     التي يمرّرها فلاتر، و-PmanaraEdition، ومتغيّرُ البيئة MANARA_EDITION أدناه.
 #   • إصدارُها بوسم open-v<النسخة> وملفُّه manara-open.apk، ولا يُعلَّم «Latest»:
 #     رابطُ التحميل الحالي (releases/latest/download/manara-student.apk) لا يتغيّر.
 #   • لا حزمةَ AAB ولا Google Play.
@@ -21,8 +24,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      MANARA_APP_ID: com.manara.open
-      MANARA_APP_LABEL: منارة المفتوحة
+      # ‏يقرؤه android/app/build.gradle: المعرّفُ com.manara.open والاسمُ والأيقونة.
+      MANARA_EDITION: open
     steps:
       - uses: actions/checkout@v5
 
@@ -127,8 +130,14 @@ jobs:
           PACKAGE=$("$AAPT2" dump packagename "$APK")
           echo "package: $PACKAGE"
           if [ "$PACKAGE" != "com.manara.open" ]; then
-            echo "::error::معرّف النسخة المفتوحة ليس com.manara.open."
+            echo "::error::معرّف النسخة المفتوحة ليس com.manara.open — سيطلب أندرويد تحديث التطبيق الحالي."
             exit 1
+          fi
+          BADGING=$("$AAPT2" dump badging "$APK")
+          echo "$BADGING" | grep -E "^application-label:|^application: " || true
+          # ‏تحذيرٌ لا خطأ: أدواتُ الإصدار قد تختصر مساراتِ الموارد فلا يظهر الاسم.
+          if ! echo "$BADGING" | grep -q "منارة مفتوح"; then
+            echo "::warning::اسمُ التطبيق ليس «منارة مفتوح» كما يُتوقّع."
           fi
           rm -f android/key.properties android/app/manara-release.jks
         working-directory: artifacts/manara-student-flutter

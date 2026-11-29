@@ -2441,7 +2441,10 @@ class _LighthouseBackdrop extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: night
+                // ‏النسخةُ المفتوحة على أرضيّتها الزمرّدية (OpenEditionPalette).
+                colors: openEditionActive
+                    ? (night ? OpenEditionPalette.groundNight : OpenEditionPalette.groundDay)
+                    : night
                     ? const [
                         Color(0xFF0B0F19),
                         Color(0xFF0E1117),

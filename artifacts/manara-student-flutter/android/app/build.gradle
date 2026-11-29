@@ -13,6 +13,36 @@ if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
 }
 
+// ‏«النسخة المفتوحة» (MANARA_EDITION=open): تطبيقٌ ثانٍ مستقلّ على الجهاز.
+//
+// ‏تُعرف من أيٍّ من ثلاثة، فلا يعتمد البناءُ على طريقةٍ واحدة:
+//   ١. --dart-define=MANARA_EDITION=open: فلاتر يمرّرها إلى Gradle في الخاصيّة
+//      `dart-defines` مرمّزةً base64 ومفصولةً بفواصل، وبها يعرفها كودُ Dart نفسه.
+//   ٢. -PmanaraEdition=open (أو --android-project-arg=manaraEdition=open).
+//   ٣. متغيّرُ البيئة MANARA_EDITION=open.
+// ‏وبلا أيٍّ منها (كلُّ بناءٍ للتطبيق الحالي) لا يتغيّر شيء: com.manara.student
+// ‏واسمُه وأيقونتُه كما كانت.
+def manaraDartDefines = [:]
+if (project.hasProperty("dart-defines")) {
+    project.property("dart-defines").toString().split(",").each { entry ->
+        if (!entry) return
+        try {
+            def decoded = new String(entry.decodeBase64(), "UTF-8")
+            def eq = decoded.indexOf("=")
+            if (eq > 0) manaraDartDefines[decoded.substring(0, eq)] = decoded.substring(eq + 1)
+        } catch (ignored) {
+        }
+    }
+}
+def manaraEdition = (manaraDartDefines["MANARA_EDITION"]
+        ?: project.findProperty("manaraEdition")
+        ?: System.getenv("MANARA_EDITION")
+        ?: "").toString().trim()
+def isOpenEdition = manaraEdition == "open"
+if (isOpenEdition) {
+    logger.lifecycle("Manara: open edition build (separate applicationId, label and icon)")
+}
+
 android {
     namespace = "com.manara.student"
     compileSdk = flutter.compileSdkVersion
@@ -31,11 +61,14 @@ android {
         // المعرّفُ النهائيّ في المتاجر — لا يتغيّر بعد أوّل نشر: تغييرُه
         // يجعل التطبيقَ تطبيقاً آخر لا تحديثاً.
         //
-        // ‏وبلا MANARA_APP_ID في بيئة البناء (كلُّ بناءٍ للتطبيق الحالي) فهو
-        // ‏com.manara.student كما كان. وسيرُ عمل «النسخة المفتوحة» وحده يضبطه
-        // ‏(com.manara.open) ومعه اسمُها، فيُثبَّت التطبيقان معاً على جهازٍ واحد.
-        applicationId = System.getenv("MANARA_APP_ID")?.trim() ?: "com.manara.student"
-        manifestPlaceholders += [appLabel: System.getenv("MANARA_APP_LABEL")?.trim() ?: "منارة المعرفة"]
+        // ‏وهو com.manara.student كما كان، إلا في النسخة المفتوحة (isOpenEdition
+        // ‏أعلاه) فـ com.manara.open: تطبيقٌ ثانٍ يُثبَّت بجانبه، لا تحديثٌ له.
+        applicationId = System.getenv("MANARA_APP_ID")?.trim() ?: (isOpenEdition ? "com.manara.open" : "com.manara.student")
+        manifestPlaceholders += [
+            appLabel: System.getenv("MANARA_APP_LABEL")?.trim() ?: (isOpenEdition ? "منارة مفتوح" : "منارة المعرفة"),
+            // ‏أيقونةٌ زمرّديةٌ بشريط «OPEN» للنسخة المفتوحة، تُعرف بجانب أيقونة التطبيق الحالي.
+            appIcon: isOpenEdition ? "@mipmap/ic_launcher_open" : "@mipmap/ic_launcher"
+        ]
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // مضبوطٌ صراحةً لا متروكاً لفلاتر.

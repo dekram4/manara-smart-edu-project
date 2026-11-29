@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -17,6 +18,7 @@ import 'package:manara_student/src/services/open_edition_service.dart';
 import 'package:manara_student/src/services/saved_accounts.dart';
 import 'package:manara_student/src/services/student_auth_service.dart';
 import 'package:manara_student/src/services/student_settings.dart';
+import 'package:manara_student/src/theme/student_theme.dart';
 
 /// دخولٌ ينجح دائماً ويسجّل ما أُدخل به — بلا شبكة.
 class _FakeAuth extends StudentAuthService {
@@ -106,6 +108,38 @@ void main() {
         throwsA(isA<OpenEditionException>().having((e) => e.message, 'message', 'عامّة')),
       );
       expect((await offline.info()).ready, isFalse);
+    });
+  });
+
+  group('هويّةُ النسخة المفتوحة', () {
+    test('ألوانُ الواجهة: زمرّديّةٌ في المفتوحة، والنيليُّ في العادية كما كان', () {
+      expect(StudentTheme.light().colorScheme.primary, isNot(OpenEditionPalette.emerald));
+      debugOverrideOpenEdition(true);
+      addTearDown(() => debugOverrideOpenEdition(null));
+      expect(StudentTheme.light().colorScheme.primary, OpenEditionPalette.emerald);
+      expect(StudentTheme.dark().colorScheme.primary, OpenEditionPalette.emeraldLight);
+    });
+
+    test('أيقونةٌ مستقلّة بكل كثافة، والأيقونةُ الأصلية كما هي', () {
+      for (final density in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+        final open = File('android/app/src/main/res/mipmap-$density/ic_launcher_open.png');
+        final original = File('android/app/src/main/res/mipmap-$density/ic_launcher.png');
+        expect(open.existsSync(), isTrue, reason: density);
+        expect(open.readAsBytesSync(), isNot(original.readAsBytesSync()), reason: density);
+      }
+    });
+
+    test('Gradle: معرّفٌ واسمٌ وأيقونةٌ مستقلّة في المفتوحة وحدها', () {
+      final gradle = File('android/app/build.gradle').readAsStringSync();
+      expect(gradle, contains('project.hasProperty("dart-defines")'), reason: 'يقرأ --dart-define=MANARA_EDITION');
+      expect(gradle, contains('project.findProperty("manaraEdition")'));
+      expect(gradle, contains('System.getenv("MANARA_EDITION")'));
+      expect(gradle, contains('(isOpenEdition ? "com.manara.open" : "com.manara.student")'));
+      expect(gradle, contains('isOpenEdition ? "@mipmap/ic_launcher_open" : "@mipmap/ic_launcher"'));
+      final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      expect(manifest, contains(r'android:icon="${appIcon}"'));
+      expect(manifest, contains(r'android:label="${appLabel}"'));
+      expect(manifest, isNot(contains('com.manara.student')), reason: 'لا معرّفَ ثابت في البيان');
     });
   });
 

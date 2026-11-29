@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../config/edition.dart';
+
 abstract final class StudentPalette {
   static const indigo = Color(0xFF4F46E5);
   static const deepIndigo = Color(0xFF312E81);
@@ -127,11 +129,12 @@ abstract final class StudentTheme {
       // وبطاقةٍ قابلةٍ للضغط في التطبيق — بإعدادٍ واحد لا بكل زرّ. والويبُ
       // يبقى على التموّج العاديّ: لمعاتُه تحتاج مظلِّلاً لا يملكه كلُّ متصفّح.
       splashFactory: kIsWeb ? InkRipple.splashFactory : InkSparkle.splashFactory,
+      // ‏النسخةُ المفتوحة: زمرّديٌّ وذهبيٌّ بدل النيليّ (OpenEditionPalette).
       colorScheme: ColorScheme.fromSeed(
-        seedColor: StudentPalette.indigo,
-        primary: StudentPalette.indigo,
-        secondary: StudentPalette.sky,
-        tertiary: StudentPalette.orange,
+        seedColor: openEditionActive ? OpenEditionPalette.emerald : StudentPalette.indigo,
+        primary: openEditionActive ? OpenEditionPalette.emerald : StudentPalette.indigo,
+        secondary: openEditionActive ? OpenEditionPalette.emeraldLight : StudentPalette.sky,
+        tertiary: openEditionActive ? OpenEditionPalette.gold : StudentPalette.orange,
         brightness: Brightness.light,
         surface: StudentPalette.surface,
       ),
@@ -314,10 +317,10 @@ abstract final class StudentTheme {
       // يبقى على التموّج العاديّ: لمعاتُه تحتاج مظلِّلاً لا يملكه كلُّ متصفّح.
       splashFactory: kIsWeb ? InkRipple.splashFactory : InkSparkle.splashFactory,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: StudentPalette.indigo,
-        primary: StudentPalette.sky,
-        secondary: StudentPalette.cyan,
-        tertiary: StudentPalette.orange,
+        seedColor: openEditionActive ? OpenEditionPalette.emerald : StudentPalette.indigo,
+        primary: openEditionActive ? OpenEditionPalette.emeraldLight : StudentPalette.sky,
+        secondary: openEditionActive ? OpenEditionPalette.goldLight : StudentPalette.cyan,
+        tertiary: openEditionActive ? OpenEditionPalette.gold : StudentPalette.orange,
         brightness: Brightness.dark,
         surface: surface,
       ),

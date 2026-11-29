@@ -15,6 +15,8 @@
 /// فلا يُبنى سطرٌ من مسار النسخة المفتوحة في التطبيق الحالي أصلاً.
 library;
 
+import 'package:flutter/painting.dart';
+
 const String manaraEdition = String.fromEnvironment('MANARA_EDITION');
 
 const bool isOpenEdition = manaraEdition == 'open';
@@ -39,3 +41,21 @@ const Set<String> openEditionHiddenCards = {'solver', 'chat', 'tutor', 'meeting'
 /// هل تُخفى البطاقة [cardId] في هذه النسخة؟
 bool cardHiddenByEdition(String cardId, {bool? openEdition}) =>
     (openEdition ?? openEditionActive) && openEditionHiddenCards.contains(cardId);
+
+/// هويّةُ النسخة المفتوحة اللونية: زمرّديٌّ وذهبيّ، تُعرف من النظرة الأولى
+/// بجانب التطبيق الحالي (بنفسجيٌّ ونيليّ). ومعها أيقونتُها الزمرّدية بشريط
+/// «OPEN» (android/app/build.gradle). ولا تُستعمل إلا حين [openEditionActive].
+abstract final class OpenEditionPalette {
+  static const emeraldDeep = Color(0xFF064E3B);
+  static const emerald = Color(0xFF059669);
+  static const emeraldLight = Color(0xFF10B981);
+  static const gold = Color(0xFFF59E0B);
+  static const goldLight = Color(0xFFFBBF24);
+
+  /// خلفيّةُ بابها.
+  static const entryGradient = [emeraldDeep, emerald, gold];
+
+  /// خلفيّةُ الواجهة الرئيسية وشاشةِ البدء، نهاراً وليلاً.
+  static const groundDay = [Color(0xFFECFDF5), Color(0xFFF0FDF4), Color(0xFFFEF7E0)];
+  static const groundNight = [Color(0xFF03241B), Color(0xFF052C21), Color(0xFF0A1F18)];
+}

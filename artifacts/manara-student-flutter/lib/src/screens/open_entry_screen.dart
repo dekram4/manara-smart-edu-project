@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../config/edition.dart';
 import '../l10n/student_strings.dart';
 import '../models/student_profile.dart';
 import '../services/demo_mode.dart';
@@ -171,7 +172,7 @@ class _OpenEntryScreenState extends State<OpenEntryScreen> {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFF4C1D95), Color(0xFF7C3AED), Color(0xFFF59E0B)],
+            colors: OpenEditionPalette.entryGradient,
           ),
         ),
         child: SafeArea(
@@ -183,7 +184,10 @@ class _OpenEntryScreenState extends State<OpenEntryScreen> {
                 child: Card(
                   key: const ValueKey('open-entry'),
                   elevation: 10,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(28),
+                    side: const BorderSide(color: OpenEditionPalette.goldLight, width: 3),
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
                     child: Column(
@@ -195,11 +199,28 @@ class _OpenEntryScreenState extends State<OpenEntryScreen> {
                           height: 110,
                           errorBuilder: (_, __, ___) => const Text('🌟', textAlign: TextAlign.center, style: TextStyle(fontSize: 64)),
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 10),
+                        Center(
+                          child: DecoratedBox(
+                            key: const ValueKey('open-badge'),
+                            decoration: BoxDecoration(
+                              color: OpenEditionPalette.goldLight,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                              child: Text(
+                                tr('open.badge'),
+                                style: const TextStyle(fontWeight: FontWeight.w900, color: OpenEditionPalette.emeraldDeep),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
                         Text(
                           tr('open.welcome'),
                           textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFF4C1D95)),
+                          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: OpenEditionPalette.emeraldDeep),
                         ),
                         if (teacher != null) ...[
                           const SizedBox(height: 4),
@@ -207,7 +228,7 @@ class _OpenEntryScreenState extends State<OpenEntryScreen> {
                             trf('open.withTeacher', {'name': teacher}),
                             key: const ValueKey('open-teacher-name'),
                             textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF6D28D9)),
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: OpenEditionPalette.emerald),
                           ),
                         ],
                         if (_error != null) ...[
@@ -234,7 +255,7 @@ class _OpenEntryScreenState extends State<OpenEntryScreen> {
                           onPressed: _busy ? null : _enterApp,
                           style: FilledButton.styleFrom(
                             minimumSize: const Size.fromHeight(64),
-                            backgroundColor: const Color(0xFF7C3AED),
+                            backgroundColor: OpenEditionPalette.emerald,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                             textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
                           ),

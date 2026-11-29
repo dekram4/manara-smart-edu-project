@@ -470,16 +470,19 @@ class _StudentStartupScreenState extends State<StudentStartupScreen>
             // ‏أرضيّةُ الافتتاحية المرسومة وحدها — حين تعطّل الفيلم. وقبل أن يُفكّ
             // ‏الفيلمُ أسودٌ فقط.
             if (_introStarted)
-              const DecoratedBox(
+              DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topRight,
                     end: Alignment.bottomLeft,
-                    colors: [
-                      Color(0xFFFFF4DF),
-                      Color(0xFFFDECD8),
-                      Color(0xFFE7F3F6),
-                    ],
+                    // ‏النسخةُ المفتوحة على أرضيّتها الزمرّدية (OpenEditionPalette).
+                    colors: openEditionActive
+                        ? OpenEditionPalette.groundDay
+                        : const [
+                            Color(0xFFFFF4DF),
+                            Color(0xFFFDECD8),
+                            Color(0xFFE7F3F6),
+                          ],
                   ),
                 ),
               ),
