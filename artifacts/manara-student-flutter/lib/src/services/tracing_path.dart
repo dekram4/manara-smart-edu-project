@@ -221,10 +221,20 @@ class TracePlanner {
   /// طريقٍ على الهيكل نفسه. فالنقاطُ اليدويّة تقول «من أين وإلى أين وبأيّ
   /// ترتيب»، والخطُّ يقول «من أيّ طريق». وجرّةٌ من نقطةٍ واحدة نُقطةُ حرف:
   /// تُلمس في وسط حبرها.
+  ///
+  /// [smooth] (للأرقام):
+  /// - تنعيمٌ خفيفٌ للنقاط بعد أخذها من الهيكل — هيكلُ الخطّ مرسومٌ بالبكسل
+  ///   فيتعرّج قرب الوصلات، ويرى الطفلُ التعرّجَ في المسلك وفي مواضع النقاط.
+  ///   انظر [_smoothed].
+  /// - وبلوغُ طرفَي الجرّة: تقليمُ الزوائد ([_pruneSpurs]) يقصّ أطرافَ الهيكل،
+  ///   فيقصر المسلكُ عن طرف الخطّ (ثلثُ قوس ٤ العلويّ كان بلا تتبّع). فإن
+  ///   كانت أولى نقاط الطريق أو آخرُها على الحبر أبعدَ من طرف الهيكل، مُدّ
+  ///   المسلكُ إليها خطّاً مستقيماً — ما دام الخطُّ كلُّه على الحبر.
   static TracePlan route(
     List<List<bool>> ink,
     List<List<TracePoint>> strokes, {
     double spacing = 0.13,
+    bool smooth = false,
   }) {
     final height = ink.length;
     final width = height == 0 ? 0 : ink.first.length;
@@ -301,9 +311,17 @@ class TracePlanner {
       for (var i = 1; i < snapped.length; i++) {
         path.addAll(between(snapped[i - 1], snapped[i]).skip(1));
       }
-      out.add(TraceStroke([
+      if (smooth) {
+        final tail = _reach(grid, path.reversed.toList(), waypoints.last, width, height, step);
+        final head = _reach(grid, path, waypoints.first, width, height, step);
+        path
+          ..insertAll(0, head.reversed)
+          ..addAll(tail);
+      }
+      final points = [
         for (final p in _resample(path, step)) TracePoint(p.x / width, p.y / height),
-      ]));
+      ];
+      out.add(TraceStroke(smooth ? _smoothed(points, width, height) : points));
     }
     return TracePlan(strokes: out, width: width, height: height, inkWidth: inkWidth);
   }
@@ -596,6 +614,62 @@ class TracePlanner {
   }
 
   /// نقاطٌ على مسافاتٍ متساوية بطول المسار، أوّلُها بدايتُه وآخرُها نهايتُه.
+  /// تنعيمُ جرّة: كلُّ نقطةٍ داخليةٍ تقترب من متوسّط جارتيها (مرّتين، بنصف
+  /// وزن)، والطرفان ثابتان.
+  ///
+  /// ── والزوايا المقصودة باقية ──
+  /// نقطةٌ ينعطف عندها المسارُ ستّين درجةً فأكثر — رأسُ 7، وزاويةُ 4،
+  /// وطرفُ الرجوع في 9 (صعودٌ ثم نزولٌ على الخطّ نفسه) — لا تُمسّ، فلا
+  /// تُدوَّر الزاوية ولا يقصر الرجوع. والمسافةُ بالبكسل لا بالنسبة، فلا يُحسب
+  /// شكلٌ عريضٌ أشدَّ انعطافاً من حقيقته.
+  static List<TracePoint> _smoothed(List<TracePoint> points, int width, int height) {
+    if (points.length < 3) return points;
+    var current = points;
+    for (var pass = 0; pass < 2; pass++) {
+      final next = [current.first];
+      for (var i = 1; i < current.length - 1; i++) {
+        final a = current[i - 1], p = current[i], b = current[i + 1];
+        final ux = (p.x - a.x) * width, uy = (p.y - a.y) * height;
+        final vx = (b.x - p.x) * width, vy = (b.y - p.y) * height;
+        final lu = math.sqrt(ux * ux + uy * uy), lv = math.sqrt(vx * vx + vy * vy);
+        final cos = lu == 0 || lv == 0 ? 1.0 : (ux * vx + uy * vy) / (lu * lv);
+        if (cos < 0.5) {
+          next.add(p);
+          continue;
+        }
+        next.add(TracePoint(p.x * 0.5 + (a.x + b.x) * 0.25, p.y * 0.5 + (a.y + b.y) * 0.25));
+      }
+      next.add(current.last);
+      current = next;
+    }
+    return current;
+  }
+
+  /// النقاطُ من طرف المسلك (أوّلُ [path]) إلى نقطة الطريق [to] خطّاً مستقيماً
+  /// (بلا الطرف نفسه)، إن كانت أبعدَ من نصف خطوة، وكان الخطُّ كلُّه على الحبر،
+  /// وكان امتداداً للمسلك لا جانباً منه (في حدود 45 درجة من اتجاه طرفه) —
+  /// وإلا فلا شيء. [path] يبدأ بالطرف المقصود.
+  static List<_P> _reach(_Grid ink, List<_P> path, TracePoint to, int width, int height, double step) {
+    final from = path.first;
+    final tx = to.x * width, ty = to.y * height;
+    final dx = tx - from.x, dy = ty - from.y;
+    final length = math.sqrt(dx * dx + dy * dy);
+    if (length < step * 0.5) return const [];
+    // ‏اتجاهُ الطرف: من نقطةٍ داخل المسلك إلى الطرف.
+    final inner = path[math.min(path.length - 1, math.max(2, step.round()))];
+    final ex = from.x - inner.x, ey = from.y - inner.y;
+    final el = math.sqrt(ex * ex + ey * ey);
+    if (el == 0 || (ex * dx + ey * dy) / (el * length) < math.cos(math.pi / 4)) return const [];
+    final count = length.ceil();
+    final out = <_P>[];
+    for (var i = 1; i <= count; i++) {
+      final p = _P((from.x + dx * i / count).round(), (from.y + dy * i / count).round());
+      if (!ink.get(p.x, p.y)) return const [];
+      if (out.isEmpty || out.last != p) out.add(p);
+    }
+    return out;
+  }
+
   static List<_P> _resample(List<_P> path, double step) {
     if (path.isEmpty) return const [];
     if (path.length == 1) return [path.first];

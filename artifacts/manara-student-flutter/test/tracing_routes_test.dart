@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:manara_student/src/models/study_games.dart';
@@ -104,6 +106,52 @@ void main() {
         final strokes = plan(text, kind: 'number', lang: lang).strokes;
         expect(strokes.first.points.first.x, lessThan(0.5), reason: text);
         expect(strokes.last.points.first.x, greaterThan(0.5), reason: text);
+      }
+    });
+  });
+
+  group('الأرقام', () {
+    double gap(TracePoint a, TracePoint b) => a.distanceTo(b);
+
+    test('9: الحلقةُ تُغلق على بدايتها ثم الساقُ إلى أسفل', () {
+      final stroke = lines(plan('9', kind: 'number', lang: 'en')).single.points;
+      final start = stroke.first;
+      // ‏بعد الدوران تعود الجرّةُ إلى موضع بدايتها (ملتقى الحلقة بالساق)…
+      final back = stroke.skip(stroke.length ~/ 2).map((p) => gap(p, start)).reduce((a, b) => a < b ? a : b);
+      expect(back, lessThan(0.1));
+      // ‏…وتبدأ صاعدةً على يمين الحلقة، وتنتهي أسفلَ الساق.
+      expect(start.x, greaterThan(0.7));
+      expect(stroke[1].y, lessThan(start.y));
+      expect(stroke.last.y, greaterThan(0.8));
+    });
+
+    test('٤: من طرف القوس العلويّ الأيمن إلى طرف الذيل', () {
+      final stroke = lines(plan('٤', kind: 'number')).single.points;
+      expect(stroke.first.x, greaterThan(0.55));
+      expect(stroke.first.y, lessThan(0.25));
+      expect(stroke.last.x, greaterThan(0.85));
+      expect(stroke.last.y, greaterThan(0.85));
+    });
+
+    test('مسلكُ الأرقام بلا تعرّج: لا انعطافَ حادّاً إلا في زاويةٍ مقصودة', () {
+      // ‏الزوايا المقصودة وحدها: رأسُ 1 و7، وزاويةُ 2 و4، ونقطةُ التقاء قوسَي 3، وملتقى
+      // ‏الحلقة بالساق في 9 و٩، وأسنانُ ٣، وقاعُ ٧، ورأسُ ٨.
+      const corners = {'1': 1, '2': 1, '3': 1, '4': 1, '7': 1, '9': 1, '٣': 4, '٧': 1, '٨': 1, '٩': 1};
+      for (final d in [...'0123456789'.split(''), ...'١٢٣٤٥٦٧٨٩'.split('')]) {
+        final lang = '0123456789'.contains(d) ? 'en' : 'ar';
+        var sharp = 0;
+        for (final s in lines(plan(d, kind: 'number', lang: lang))) {
+          final p = s.points;
+          for (var i = 1; i < p.length - 1; i++) {
+            final ux = p[i].x - p[i - 1].x, uy = p[i].y - p[i - 1].y;
+            final vx = p[i + 1].x - p[i].x, vy = p[i + 1].y - p[i].y;
+            final lu = math.sqrt(ux * ux + uy * uy), lv = math.sqrt(vx * vx + vy * vy);
+            if (lu == 0 || lv == 0) continue;
+            final c = (ux * vx + uy * vy) / (lu * lv);
+            if (c < 0.5) sharp++;
+          }
+        }
+        expect(sharp, equals(corners[d] ?? 0), reason: '$d: $sharp');
       }
     });
   });

@@ -261,7 +261,8 @@ Future<TracingShape?> routedTracingShape(TracingItem item) async {
   } else {
     return null;
   }
-  final plan = TracePlanner.route(cut.ink, routes);
+  // ‏الأرقامُ بمسلكٍ منعَّم (التعرّجُ فيها أوضح: خطوطٌ طويلةٌ وحلقات)، والحروفُ كما كانت.
+  final plan = TracePlanner.route(cut.ink, routes, smooth: item.kind == 'number');
   if (plan.isEmpty) return null;
   return TracingShape(crop: crop, plan: plan);
 }

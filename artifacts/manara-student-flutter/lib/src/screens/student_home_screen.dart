@@ -18,6 +18,7 @@ import '../services/student_auth_service.dart';
 import '../services/student_path_memory.dart';
 import '../services/student_challenge_service.dart';
 import 'academic_selection_screen.dart';
+import 'card_art_bounds.dart';
 import 'home_layout.dart';
 import 'kindergarten_card_screens.dart';
 import 'kg_world_screen.dart';
@@ -266,14 +267,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
   /// card sounds step down under the greeting so the sentence stays clear
   /// (see `StudentSoundService.playCardDeal`).
   void _runOpeningSequence() {
-    // The music starts with the screen and never stops for anything on it.
-    //
-    // It used to wait for the whole deal to finish, on the reasoning that it
-    // would otherwise compete with the greeting and the card sounds. It does
-    // not: it plays at a twentieth of full volume, and since every player now
-    // mixes rather than taking audio focus, the greeting and the taps simply
-    // sit on top of it.
-    StudentSoundService.instance.ensureAmbient();
+    // ‏بلا موسيقى خلفية (kids_bgm.mp3) في شاشة البطاقات، في النسختين: يبقى
+    // ‏ترحيبُ اللوحة وأصواتُ البطاقات واللمس كما هي. و`ensureAmbient` باقيةٌ في
+    // ‏خدمة الصوت، و`pauseAmbient`/`resumeAmbient` أدناه لا تشغّل شيئاً ما دام
+    // ‏لم يُطلب.
 
     // Owned here and cancelled in dispose, so nothing outlives this screen.
     _dealCue = Timer(_dealAfter, _beginDeal);
@@ -2062,10 +2059,10 @@ class _SectionTileState extends State<_SectionTile>
             motion: tileArtMotionFor(widget.section.titleKey),
             accent: widget.section.colors.last,
             index: widget.index,
-            child: Image.asset(
+            // ‏مقصوصةً إلى رسمتها الرئيسية ([cardArtImage]): رسماتُ البطاقات كلُّها
+            // ‏بمقاسٍ واحد، فلا تبدو بطاقةٌ (الدردشة، اللقاء المباشر) أصغرَ من أختها.
+            child: cardArtImage(
               widget.section.image,
-              fit: BoxFit.contain,
-              filterQuality: FilterQuality.medium,
               // البطاقةُ وعنوانُها أولاً، والفنُّ يدخل في 90ms (مواصفة الحركة
               // §5.1). وتوزيعُ البطاقات وتنفّسُها كما هما.
               frameBuilder: motionArtFrameBuilder,
@@ -2706,6 +2703,56 @@ class _TowerGlowPainter extends CustomPainter {
   @override
   bool shouldRepaint(_TowerGlowPainter old) =>
       old.beacon != beacon || old.layer != layer;
+}
+
+/// صورةُ بطاقةٍ مقصوصةً إلى رسمتها الرئيسية ([cardArtBounds]) وممدودةً لتملأ
+/// مساحةَ الرسمة بنسبتها (contain).
+///
+/// ── لماذا ──
+/// البطاقاتُ كلُّها بمقاسٍ واحد، لكنّ صورَها بهوامشَ شفّافةٍ مختلفة: رسمةُ
+/// «اللقاء المباشر» تملأ ثلاثةَ أرباع عرض صورتها، ورسمةُ «الشرح» أقلَّ من
+/// ثلثي ارتفاعها. فكانت الرسماتُ — وهي ما تراه العينُ من البطاقة — بمقاساتٍ
+/// متفاوتة. وصورةٌ لا حدودَ لها في الجدول تُرسم كما كانت.
+@visibleForTesting
+Widget cardArtImage(
+  String asset, {
+  ImageFrameBuilder? frameBuilder,
+  ImageErrorWidgetBuilder? errorBuilder,
+}) {
+  final bounds = cardArtBounds[asset];
+  if (bounds == null) {
+    return Image.asset(
+      asset,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+      frameBuilder: frameBuilder,
+      errorBuilder: errorBuilder,
+    );
+  }
+  final (width, height, left, top, right, bottom) = bounds;
+  final wide = right - left, tall = bottom - top;
+  // ‏Align يُظهر من ابنه نافذةً بنسبة widthFactor×heightFactor، وموضعُها من
+  // ‏alignment: ‏-1 أوّلُه و1 آخرُه.
+  double at(double start, double span) => span >= 1 ? 0 : 2 * start / (1 - span) - 1;
+  return FittedBox(
+    fit: BoxFit.contain,
+    child: ClipRect(
+      child: Align(
+        alignment: Alignment(at(left, wide), at(top, tall)),
+        widthFactor: wide,
+        heightFactor: tall,
+        child: Image.asset(
+          asset,
+          width: width,
+          height: height,
+          fit: BoxFit.fill,
+          filterQuality: FilterQuality.medium,
+          frameBuilder: frameBuilder,
+          errorBuilder: errorBuilder,
+        ),
+      ),
+    ),
+  );
 }
 
 /// «تغيير الدرس» كبيراً بارزاً تحت رأس الواجهة — في النسخة المفتوحة، مكانَ

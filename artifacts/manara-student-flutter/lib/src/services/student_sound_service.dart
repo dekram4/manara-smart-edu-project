@@ -184,6 +184,14 @@ class StudentSoundService with WidgetsBindingObserver {
   /// is the gap this replaced.
   bool _ambientWanted = false;
 
+  /// للاختبار: هل طُلبت موسيقى الخلفية ([ensureAmbient])؟
+  @visibleForTesting
+  bool get ambientWanted => _ambientWanted;
+
+  /// للاختبار: كم مرّةً طُلبت خلفيةُ شاشة الدخول ([speakLogin]).
+  @visibleForTesting
+  int loginBedRequests = 0;
+
   /// Set while a lesson is open, so the music steps aside for the teaching.
   bool _ambientSuspended = false;
   bool _ambientPlaying = false;
@@ -822,6 +830,7 @@ class StudentSoundService with WidgetsBindingObserver {
   /// بعلوٍّ يُسمع منه الكلام. وحين ينتهي الترحيبُ ترتفع إلى علوّها المعتاد،
   /// فلا تبقى همساً بقيّةَ الوقت.
   Future<void> speakLogin() async {
+    loginBedRequests++;
     if (muted.value || _backgrounded) return;
     try {
       final bundled = await _bundledAssets();

@@ -163,11 +163,8 @@ class _LoginScreenState extends State<LoginScreen> {
     if (_open && widget.autoContinue) unawaited(_openAutoContinue());
     _usernameFocus.addListener(_onUsernameFocus);
     unawaited(_loadAccounts());
-    // خلفيةُ الشاشة تبدأ مع ظهورها. وتُؤجَّل إلى ما بعد أوّل إطار كي لا
-    // يزاحم فكُّ المقطع رسمَ الشاشة الأول.
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(StudentSoundService.instance.speakLogin()),
-    );
+    // ‏بلا موسيقى خلفية (signin.mp3) في النسختين: الشاشةُ هادئة، وأصواتُ اللمس
+    // ‏والنجاح والتنبيه كما هي. ودالّةُ `speakLogin` باقيةٌ في خدمة الصوت.
   }
 
   @override
