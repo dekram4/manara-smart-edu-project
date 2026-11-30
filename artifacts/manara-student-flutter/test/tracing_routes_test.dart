@@ -113,17 +113,22 @@ void main() {
   group('الأرقام', () {
     double gap(TracePoint a, TracePoint b) => a.distanceTo(b);
 
-    test('9: الحلقةُ تُغلق على بدايتها ثم الساقُ إلى أسفل', () {
-      final stroke = lines(plan('9', kind: 'number', lang: 'en')).single.points;
-      final start = stroke.first;
-      // ‏بعد الدوران تعود الجرّةُ إلى موضع بدايتها (ملتقى الحلقة بالساق)…
-      final back = stroke.skip(stroke.length ~/ 2).map((p) => gap(p, start)).reduce((a, b) => a < b ? a : b);
-      expect(back, lessThan(0.1));
-      // ‏…وتبدأ صاعدةً على يمين الحلقة، وتنتهي أسفلَ الساق.
-      expect(start.x, greaterThan(0.7));
-      expect(stroke[1].y, lessThan(start.y));
-      expect(stroke.last.y, greaterThan(0.8));
-    });
+    for (final (digit, lang) in [('9', 'en'), ('٩', 'ar')]) {
+      test('$digit: من أعلى يمين الحلقة، دائرةٌ تُغلق على بدايتها ثم الساقُ إلى أسفل', () {
+        final stroke = lines(plan(digit, kind: 'number', lang: lang)).single.points;
+        final start = stroke.first;
+        // ‏تبدأ في أعلى يمين الحلقة (فوق ملتقاها بالساق) وتمضي يساراً من فوق…
+        expect(start.x, greaterThan(0.7));
+        expect(start.y, lessThan(0.35));
+        expect(stroke[1].x, lessThan(start.x));
+        expect(stroke[1].y, lessThan(start.y));
+        // ‏…وبعد الدوران تعود إلى بدايتها (الحلقةُ مغلقة)…
+        final back = stroke.skip(4).map((p) => gap(p, start)).reduce((a, b) => a < b ? a : b);
+        expect(back, lessThan(0.05));
+        // ‏…ثم تنزل الساقَ إلى أسفل.
+        expect(stroke.last.y, greaterThan(0.8));
+      });
+    }
 
     test('٤: من طرف القوس العلويّ الأيمن إلى طرف الذيل', () {
       final stroke = lines(plan('٤', kind: 'number')).single.points;
@@ -131,12 +136,15 @@ void main() {
       expect(stroke.first.y, lessThan(0.25));
       expect(stroke.last.x, greaterThan(0.85));
       expect(stroke.last.y, greaterThan(0.85));
+      // ‏ويبلغ طرفَ الذراع الأوسط يميناً قبل القوس السفليّ.
+      expect(stroke.any((p) => p.x > 0.55 && p.y > 0.4 && p.y < 0.6), isTrue);
     });
 
     test('مسلكُ الأرقام بلا تعرّج: لا انعطافَ حادّاً إلا في زاويةٍ مقصودة', () {
       // ‏الزوايا المقصودة وحدها: رأسُ 1 و7، وزاويةُ 2 و4، ونقطةُ التقاء قوسَي 3، وملتقى
-      // ‏الحلقة بالساق في 9 و٩، وأسنانُ ٣، وقاعُ ٧، ورأسُ ٨.
-      const corners = {'1': 1, '2': 1, '3': 1, '4': 1, '7': 1, '9': 1, '٣': 4, '٧': 1, '٨': 1, '٩': 1};
+      // ‏الحلقة بالساق في 9 و٩ ورجوعُ الساق من حيث بدأت الحلقة، وأسنانُ ٣ ورؤوسُها، وطرفُ
+      // ‏ذراع ٤ الأوسط، وقاعُ ٧، ورأسُ ٨.
+      const corners = {'1': 1, '2': 1, '3': 1, '4': 1, '7': 1, '9': 2, '٣': 5, '٤': 1, '٧': 1, '٨': 1, '٩': 2};
       for (final d in [...'0123456789'.split(''), ...'١٢٣٤٥٦٧٨٩'.split('')]) {
         final lang = '0123456789'.contains(d) ? 'en' : 'ar';
         var sharp = 0;

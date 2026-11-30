@@ -308,18 +308,37 @@ class TracePlanner {
       }
       final snapped = [for (final w in waypoints) nearest(bones, w)];
       final path = <_P>[snapped.first];
+      // ‏مواضعُ الرجوع على المسلك نفسه (ذراعُ ٤ الأوسط، وإغلاقُ حلقة 9): يُعاد
+      // ‏التقسيمُ عندها فلا يقصّ الـresample رأسَها، ويُمدّ رأسُها إلى طرف الحبر.
+      final turns = <int>[];
       for (var i = 1; i < snapped.length; i++) {
         path.addAll(between(snapped[i - 1], snapped[i]).skip(1));
+        if (smooth && i < snapped.length - 1 && _reverses(snapped[i - 1], snapped[i], snapped[i + 1])) {
+          var at = path.length - 1;
+          final ext = _reach(grid, path.sublist(0, at + 1).reversed.toList(), waypoints[i], width, height, step);
+          if (ext.isNotEmpty) {
+            path.insertAll(at + 1, [...ext, ...ext.reversed.skip(1), path[at]]);
+            at += ext.length;
+          }
+          turns.add(at);
+        }
       }
+      var head = const <_P>[];
       if (smooth) {
         final tail = _reach(grid, path.reversed.toList(), waypoints.last, width, height, step);
-        final head = _reach(grid, path, waypoints.first, width, height, step);
+        head = _reach(grid, path, waypoints.first, width, height, step);
         path
           ..insertAll(0, head.reversed)
           ..addAll(tail);
       }
+      final anchors = [0, for (final t in turns) t + head.length, path.length - 1];
+      final resampled = <_P>[];
+      for (var a = 1; a < anchors.length; a++) {
+        final piece = _resample(path.sublist(anchors[a - 1], anchors[a] + 1), step);
+        resampled.addAll(a == 1 ? piece : piece.skip(1));
+      }
       final points = [
-        for (final p in _resample(path, step)) TracePoint(p.x / width, p.y / height),
+        for (final p in resampled) TracePoint(p.x / width, p.y / height),
       ];
       out.add(TraceStroke(smooth ? _smoothed(points, width, height) : points));
     }
@@ -668,6 +687,14 @@ class TracePlanner {
       if (out.isEmpty || out.last != p) out.add(p);
     }
     return out;
+  }
+
+  /// ‏هل يرجع المسلكُ عند [b] على نفسه (زاويةٌ أحدُّ من 60°)؟
+  static bool _reverses(_P a, _P b, _P c) {
+    final ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y;
+    final lu = math.sqrt(ux * ux + uy * uy), lv = math.sqrt(vx * vx + vy * vy);
+    if (lu == 0 || lv == 0) return false;
+    return (ux * vx + uy * vy) / (lu * lv) < -0.5;
   }
 
   static List<_P> _resample(List<_P> path, double step) {

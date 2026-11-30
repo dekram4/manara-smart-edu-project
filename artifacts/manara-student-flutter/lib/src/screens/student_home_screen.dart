@@ -1818,8 +1818,12 @@ class _HomeSectionGrid extends StatelessWidget {
           children: [
             for (var index = 0; index < order.length; index++) ...[
               if (index > 0) const SizedBox(width: 12),
+              // ‏إطارٌ ثابتٌ واحدٌ لكلّ بطاقة: العرضُ والارتفاعُ نفسُهما تماماً،
+              // ‏فلا تأخذ بطاقةٌ (الدردشة، اللقاء المباشر، التحدّي) مقاساً من محتواها.
               SizedBox(
+                key: ValueKey('portal-frame-${_homeSections[order[index]].titleKey}'),
                 width: cardWidth,
+                height: cardHeight,
                 // The deal sits outside the tile's key on purpose: the hub's
                 // motion tests read the first `Transform` under that key and
                 // assert on the card's own breath and tilt. Wrapping the key
@@ -2183,19 +2187,18 @@ class _SectionTileState extends State<_SectionTile>
             // off the height than the width, the way a real soft object
             // gives under a thumb. A uniform shrink reads as the card
             // moving away instead of compressing.
-            final squashX =
-                1 + breath * 0.014 + lift * 0.07 - push * 0.045;
-            final squashY =
-                1 + breath * 0.014 + lift * 0.07 - push * 0.080;
+            // ‏التنفّسُ لا يغيّر المقاس: بطاقاتٌ تتنفّس بأطوارٍ مختلفة كانت تبدو في
+            // ‏أيّ لحظةٍ بأحجامٍ مختلفة. يبقى توهّجُ الحافّة ينبض، والمقاسُ لا يتغيّر
+            // ‏إلا تحت الإصبع.
+            final squashX = 1 + lift * 0.07 - push * 0.045;
+            final squashY = 1 + lift * 0.07 - push * 0.080;
 
             final matrix = Matrix4.identity()
               ..setEntry(3, 2, 0.0020)
-              // A couple of pixels of rise on the breath — enough to read
-              // as the card drawing toward the viewer, far short of the
-              // travel that made the old drift look adrift.
-              ..translateByDouble(0.0, breath * -2.5 - lift * 16 + push * 5, 0.0, 1.0)
+              // Rises only under a finger; at rest every card sits level.
+              ..translateByDouble(0.0, -lift * 16 + push * 5, 0.0, 1.0)
               ..rotateX(-lift * 0.10 - aim.dy * push * 0.26)
-              ..rotateY(breath * 0.012 + aim.dx * push * 0.26)
+              ..rotateY(aim.dx * push * 0.26)
               ..scaleByDouble(squashX, squashY, squashX, 1.0);
 
             // The rim is the neon: a quiet tinted hairline at rest that

@@ -101,17 +101,26 @@ void main() {
   double tiltY(Matrix4 m) => m.entry(0, 2);
   double tiltX(Matrix4 m) => m.entry(1, 2);
 
-  testWidgets('an untouched card breathes on its own', (tester) async {
+  Color rimOf(WidgetTester tester, String titleKey) {
+    final surface = tester.widget<Container>(find.descendant(
+      of: cardFinder(titleKey),
+      matching: find.byKey(const ValueKey('portal-card-surface')),
+    ));
+    return ((surface.decoration! as BoxDecoration).border! as Border).top.color;
+  }
+
+  testWidgets('an untouched card breathes on its own — in its glow, not its size',
+      (tester) async {
     await pumpHub(tester);
 
-    final scales = <double>[];
+    final rims = <Color>{};
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 300));
-      scales.add(scaleOf(cardMatrix(tester, 'portal.lesson')));
+      rims.add(rimOf(tester, 'portal.lesson'));
+      expect(scaleOf(cardMatrix(tester, 'portal.lesson')), closeTo(1, 1e-9),
+          reason: 'a resting card changed size');
     }
-
-    final swing = scales.reduce(math.max) - scales.reduce(math.min);
-    expect(swing, greaterThan(0.004), reason: 'the card is not breathing');
+    expect(rims.length, greaterThan(1), reason: 'the rim is not breathing');
   });
 
   testWidgets('the breath is a breath, not a drift', (tester) async {
@@ -131,17 +140,28 @@ void main() {
     expect(travel, lessThan(7), reason: 'the idle motion is drifting again');
   });
 
-  testWidgets('neighbouring cards do not breathe in unison', (tester) async {
+  testWidgets('resting cards are all exactly the same size', (tester) async {
     await pumpHub(tester);
     await tester.pump(const Duration(milliseconds: 500));
 
-    // Each card is given its own period and its own offset into the cycle
-    // precisely so nine of them never pulse as one block, which is what
-    // makes a row of animated cards look mechanical.
-    expect(
-      scaleOf(cardMatrix(tester, 'portal.lesson')),
-      isNot(scaleOf(cardMatrix(tester, 'portal.games'))),
-    );
+    // Cards breathing out of phase used to sit at different scales at any
+    // given moment, so a row of equal frames looked uneven. At rest every
+    // card is drawn at its frame's exact size; only the glow pulses.
+    final keys = [
+      for (final e in find
+          .byWidgetPredicate((w) =>
+              w.key is ValueKey &&
+              '${(w.key! as ValueKey).value}'.startsWith('portal-frame-'))
+          .evaluate())
+        e.widget.key!,
+    ];
+    expect(keys.length, greaterThanOrEqualTo(8));
+    final first = tester.getSize(find.byKey(keys.first));
+    for (final key in keys) {
+      expect(tester.getSize(find.byKey(key)), first, reason: '$key');
+      final title = '${(key as ValueKey).value}'.substring('portal-frame-'.length);
+      expect(scaleOf(cardMatrix(tester, title)), closeTo(1, 1e-9), reason: title);
+    }
   });
 
   testWidgets('a press compresses the card, more in height than width',
