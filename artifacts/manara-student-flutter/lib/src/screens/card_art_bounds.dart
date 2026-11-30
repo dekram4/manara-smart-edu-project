@@ -18,7 +18,9 @@ const cardArtBounds = <String, (double, double, double, double, double, double)>
   'assets/images/icon_quez.png': (512.0, 512.0, 0.094, 0.117, 0.906, 0.906),
   'assets/images/icon_ai.png': (512.0, 512.0, 0.023, 0.031, 0.977, 0.969),
   'assets/images/icon_meet.png': (512.0, 512.0, 0.141, 0.07, 0.867, 0.93),
-  'assets/images/icon_chat.png': (512.0, 446.0, 0.109, 0.018, 0.984, 1.0),
+  // ‏الدردشة مضبوطةٌ باليد: هاتفُها شاحبٌ على البطاقة البيضاء وحولها فراغ، فبدت
+  // ‏أصغرَ من أخواتها. قُصّ أسفلُ اليد الباهت فتكبر الرسمةُ نحو 14% في المساحة نفسها.
+  'assets/images/icon_chat.png': (512.0, 446.0, 0.10, 0.0, 0.99, 0.88),
   'assets/images/endless_challenge.png': (512.0, 512.0, 0.039, 0.055, 0.961, 0.938),
   'assets/images/book.png': (1024.0, 1024.0, 0.117, 0.227, 0.938, 0.828),
   'assets/images/icon_quran.png': (512.0, 512.0, 0.016, 0.047, 0.984, 0.953),

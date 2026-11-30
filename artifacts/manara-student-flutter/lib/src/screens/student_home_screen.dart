@@ -1698,7 +1698,9 @@ class _HomeSectionGrid extends StatelessWidget {
   Widget _withUnread(int module, Widget card) {
     final unread = chatUnread;
     if (module != 8 || unread == null) return card;
+    // ‏expand: البطاقةُ تأخذ إطارَها كاملاً كأخواتها، لا قيوداً مرخاةً من الـStack.
     return Stack(
+      fit: StackFit.expand,
       clipBehavior: Clip.none,
       children: [
         card,
