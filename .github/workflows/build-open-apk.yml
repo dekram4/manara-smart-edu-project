@@ -7,12 +7,18 @@ name: Build Student Open APK
 #     تقرأ أسرار التطبيق الحالي (SUPABASE_URL، API_BASE_URL…) أبداً.
 #   • معرّفُها com.manara.open واسمُها «منارة المعرفة» وأيقونتُها زمرّديةٌ بإطارٍ ذهبيّ:
 #     يُثبَّت بجانب التطبيق الحالي ولا يحلّ محلّه، فلا يسأل أندرويد «تحديث؟».
-#     وبمفتاح التوقيع نفسه.
+#   • التوقيع: بمفتاح الإصدار المشترك (ANDROID_KEYSTORE_*)، إلا إن ضُبطت
+#     أسرارُ OPEN_ANDROID_KEYSTORE_* الأربعة فتُستعمل هي.
 #   • Gradle يعرف النسخةَ بثلاث طرق (android/app/build.gradle): --dart-define
 #     التي يمرّرها فلاتر، و-PmanaraEdition، ومتغيّرُ البيئة MANARA_EDITION أدناه.
-#   • إصدارُها بوسم open-v<النسخة> وملفُّه manara-open.apk، ولا يُعلَّم «Latest»:
-#     رابطُ التحميل الحالي (releases/latest/download/manara-student.apk) لا يتغيّر.
-#   • لا حزمةَ AAB ولا Google Play.
+#   • يُخرج ملفّ التثبيت (manara-open.apk) وحزمةَ Google Play (manara-open.aab)
+#     بالإعدادات نفسها والمفتاح نفسه. سيرُ العمل لا يرفع شيئاً إلى Google Play:
+#     الحزمةُ تُرفع يدوياً من Play Console.
+#   • رقمُ البناء (versionCode) = رقمُ بناء pubspec × 10000 + رقمُ هذا التشغيل:
+#     يزيد في كلّ تشغيل، فلا يرفض Play حزمةً جديدةً لأنّ رقمها مستعمل، ويبقى
+#     أكبرَ ممّا سبقه ما دام رقمُ pubspec لا ينقص. واسمُ الإصدار من pubspec.
+#   • إصدارُها بوسم open-v<النسخة>، ولا يُعلَّم «Latest»: رابطُ التحميل الحالي
+#     (releases/latest/download/manara-student.apk) لا يتغيّر.
 
 on:
   workflow_dispatch:
@@ -71,6 +77,16 @@ jobs:
       - name: Restore release signing key
         run: |
           set -euo pipefail
+          if [ -n "${OPEN_ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${OPEN_ANDROID_KEYSTORE_PASSWORD:-}" ] \
+             && [ -n "${OPEN_ANDROID_KEY_ALIAS:-}" ] && [ -n "${OPEN_ANDROID_KEY_PASSWORD:-}" ]; then
+            echo "signing: open edition key (OPEN_ANDROID_KEYSTORE_*)"
+            ANDROID_KEYSTORE_BASE64="$OPEN_ANDROID_KEYSTORE_BASE64"
+            ANDROID_KEYSTORE_PASSWORD="$OPEN_ANDROID_KEYSTORE_PASSWORD"
+            ANDROID_KEY_ALIAS="$OPEN_ANDROID_KEY_ALIAS"
+            ANDROID_KEY_PASSWORD="$OPEN_ANDROID_KEY_PASSWORD"
+          else
+            echo "signing: shared release key (ANDROID_KEYSTORE_*)"
+          fi
           if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] \
              || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
             echo "::error::أسرار التوقيع ANDROID_KEYSTORE_* غير مضبوطة."
@@ -89,8 +105,12 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          OPEN_ANDROID_KEYSTORE_BASE64: ${{ secrets.OPEN_ANDROID_KEYSTORE_BASE64 }}
+          OPEN_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.OPEN_ANDROID_KEYSTORE_PASSWORD }}
+          OPEN_ANDROID_KEY_ALIAS: ${{ secrets.OPEN_ANDROID_KEY_ALIAS }}
+          OPEN_ANDROID_KEY_PASSWORD: ${{ secrets.OPEN_ANDROID_KEY_PASSWORD }}
 
-      - name: Build open edition APK
+      - name: Build open edition APK and AAB
         # ‏الأسرارُ الثلاثة إلزامية: بلا عنوان خادمٍ مضبوط يرجع التطبيقُ إلى
         # ‏عنوانه الافتراضي — خادمِ النسخة الحالية — وهذا ما لا يكون أبداً.
         run: |
@@ -103,18 +123,31 @@ jobs:
             *yvvgvbwokclinsiabmzx*) ;;
             *) echo "::error::OPEN_SUPABASE_URL ليس مشروع manara-open-app."; exit 1 ;;
           esac
-          flutter build apk --release \
-            --dart-define=MANARA_EDITION=open \
-            --dart-define=SUPABASE_URL="$OPEN_SUPABASE_URL" \
-            --dart-define=SUPABASE_ANON_KEY="$OPEN_SUPABASE_ANON_KEY" \
+          NAME=$(grep -E '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/')
+          BUILD=$(grep -E '^version:' pubspec.yaml | sed -E 's/^version:[^+]*\+([0-9]+).*/\1/')
+          CODE=$(( BUILD * 10000 + GITHUB_RUN_NUMBER ))
+          echo "versionName=$NAME versionCode=$CODE"
+          echo "OPEN_VERSION_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "OPEN_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          args=(
+            --release
+            --build-name="$NAME"
+            --build-number="$CODE"
+            --dart-define=MANARA_EDITION=open
+            --dart-define=SUPABASE_URL="$OPEN_SUPABASE_URL"
+            --dart-define=SUPABASE_ANON_KEY="$OPEN_SUPABASE_ANON_KEY"
             --dart-define=API_BASE_URL="$OPEN_API_BASE_URL"
+          )
+          flutter build apk "${args[@]}"
+          # ‏حزمةُ Google Play: الإعداداتُ نفسها حرفاً بحرف، فما في المتجر هو ما في الملفّ.
+          flutter build appbundle "${args[@]}"
         working-directory: artifacts/manara-student-flutter
         env:
           OPEN_SUPABASE_URL: ${{ secrets.OPEN_SUPABASE_URL }}
           OPEN_SUPABASE_ANON_KEY: ${{ secrets.OPEN_SUPABASE_ANON_KEY }}
           OPEN_API_BASE_URL: ${{ secrets.OPEN_API_BASE_URL }}
 
-      - name: Verify signature and package id
+      - name: Verify signature, package id, name and version
         run: |
           set -euo pipefail
           APK=build/app/outputs/flutter-apk/app-release.apk
@@ -134,11 +167,32 @@ jobs:
             exit 1
           fi
           BADGING=$("$AAPT2" dump badging "$APK")
-          echo "$BADGING" | grep -E "^application-label:|^application: " || true
+          echo "$BADGING" | grep -E "^package:|^application-label:|^application: " || true
           LABEL=$(echo "$BADGING" | sed -n "s/^application-label:'\(.*\)'$/\1/p" | head -1)
           echo "label: $LABEL"
           if [ "$LABEL" != "منارة المعرفة" ]; then
             echo "::error::اسمُ التطبيق «$LABEL» وليس «منارة المعرفة»."
+            exit 1
+          fi
+          VERSION_CODE=$(echo "$BADGING" | sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+          echo "versionCode: $VERSION_CODE (expected $OPEN_VERSION_CODE), versionName: $OPEN_VERSION_NAME"
+          if [ "$VERSION_CODE" != "$OPEN_VERSION_CODE" ]; then
+            echo "::error::versionCode $VERSION_CODE وليس $OPEN_VERSION_CODE."
+            exit 1
+          fi
+          # ‏وحزمةُ Play: Google ترفض حزمةً موقَّعةً بمفتاح التطوير، ويجب أن يكون
+          # ‏مفتاحُها هو مفتاحَ الـAPK نفسه.
+          AAB=build/app/outputs/bundle/release/app-release.aab
+          AAB_CERT=$(keytool -printcert -jarfile "$AAB")
+          echo "$AAB_CERT" | grep -E "Owner:|SHA256:"
+          if echo "$AAB_CERT" | grep -q "CN=Android Debug"; then
+            echo "::error::حزمة AAB موقَّعةٌ بمفتاح التطوير."
+            exit 1
+          fi
+          AAB_SHA=$(echo "$AAB_CERT" | grep -m1 "SHA256:" | sed -E 's/.*SHA256:[[:space:]]*//' | tr -d ':' | tr 'A-F' 'a-f')
+          APK_SHA=$(echo "$CERT" | grep -m1 "SHA-256 digest" | sed -E 's/.*digest:[[:space:]]*//')
+          if [ -z "$AAB_SHA" ] || [ "$AAB_SHA" != "$APK_SHA" ]; then
+            echo "::error::حزمة AAB وملفّ APK موقَّعان بمفتاحين مختلفين."
             exit 1
           fi
           rm -f android/key.properties android/app/manara-release.jks
@@ -150,19 +204,26 @@ jobs:
           name: open-edition-apk
           path: artifacts/manara-student-flutter/build/app/outputs/flutter-apk/app-release.apk
 
+      - name: Upload AAB Artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: open-edition-aab
+          path: artifacts/manara-student-flutter/build/app/outputs/bundle/release/app-release.aab
+
       - name: Publish open edition release (never "Latest")
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          VERSION=$(grep -E '^version:' artifacts/manara-student-flutter/pubspec.yaml | sed -E 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/')
-          TAG="open-v$VERSION"
+          TAG="open-v$OPEN_VERSION_NAME"
           cp artifacts/manara-student-flutter/build/app/outputs/flutter-apk/app-release.apk manara-open.apk
+          cp artifacts/manara-student-flutter/build/app/outputs/bundle/release/app-release.aab manara-open.aab
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" manara-open.apk --clobber
+            gh release upload "$TAG" manara-open.apk manara-open.aab --clobber
           else
-            gh release create "$TAG" manara-open.apk \
+            gh release create "$TAG" manara-open.apk manara-open.aab \
               --title "منارة المعرفة (النسخة المفتوحة) $TAG" \
-              --notes "النسخة المفتوحة — بناءٌ يدوي من ${GITHUB_SHA::7}." \
+              --notes "النسخة المفتوحة — بناءٌ يدوي من ${GITHUB_SHA::7}. manara-open.aab يُرفع يدوياً إلى Google Play." \
               --latest=false
           fi
+          echo "### النسخة المفتوحة $TAG — versionName $OPEN_VERSION_NAME، versionCode $OPEN_VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"

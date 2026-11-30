@@ -93,7 +93,27 @@ node open-edition/scripts/clone-teacher.mjs --apply   # يكتب في manara-ope
    - `OPEN_SUPABASE_ANON_KEY`
    - `OPEN_API_BASE_URL`، وقيمته نطاقُ الخدمة الجديدة.
 2. شغّل البناء من **Actions → Build Open Edition APK → Run workflow**. لا يظهر الزرّ إلا بعد أن يصل ملفّ سير العمل إلى `main`.
-3. الناتج إصدار `open-v<النسخة>` فيه `manara-open.apk`.
+3. الناتج إصدار `open-v<النسخة>` فيه `manara-open.apk` و`manara-open.aab`.
+
+### ٥. ملفات المتجرين
+**Google Play (`manara-open.aab`)**
+- يبنيه سيرُ العمل **Build Student Open APK** مع ملف APK، بالمفتاح نفسه والإعدادات نفسها، ويرفعه في الإصدار `open-v<النسخة>` وفي Artifacts (`open-edition-aab`).
+- `versionName` من `pubspec.yaml`. و`versionCode` = رقمُ بناء pubspec × 10000 + رقمُ التشغيل، فيزيد في كلّ تشغيل.
+- التوقيع بالمفتاح المشترك `ANDROID_KEYSTORE_*`. وإن أُضيفت الأسرار الأربعة `OPEN_ANDROID_KEYSTORE_BASE64` و`OPEN_ANDROID_KEYSTORE_PASSWORD` و`OPEN_ANDROID_KEY_ALIAS` و`OPEN_ANDROID_KEY_PASSWORD` يُوقَّع بها بدلاً منه. اختر المفتاح قبل أول رفع إلى Play، لأن مفتاح الرفع يثبت بعده.
+- سير العمل لا يرفع إلى Google Play. الرفع يدويّ: Play Console ← إنشاء تطبيق `com.manara.open` ← Testing أو Production ← رفع `manara-open.aab`.
+
+**App Store (`manara-open.ipa`)**
+- سير العمل **Build Student Open iOS** (يدويّ). يضبط في نسخة البناء وحدها المعرّفَ `com.manara.open` والأيقونةَ `AppIconOpen`، ويبقى مشروع Xcode في المستودع للتطبيق الأساسي.
+- `CFBundleShortVersionString` من pubspec، و`CFBundleVersion` بالقاعدة نفسها التي يُحسب بها `versionCode`.
+- بلا أسرار Apple يُخرج بناءً غير موقَّع للتحقق فقط (`open-edition-ios-unsigned`).
+- لإخراج `.ipa` موقَّع أضف:
+  - `APPLE_TEAM_ID`: معرّف الفريق (10 أحرف).
+  - `APPLE_CERTIFICATE_P12_BASE64`: شهادة **Apple Distribution** مصدَّرة p12 ثم base64.
+  - `APPLE_CERTIFICATE_PASSWORD`: كلمة مرور ملف p12.
+  - `APPLE_PROVISIONING_PROFILE_BASE64`: ملف تزويد **App Store** للمعرّف `com.manara.open` بصيغة base64.
+- للرفع إلى App Store Connect أضف أيضاً `APP_STORE_CONNECT_KEY_ID` و`APP_STORE_CONNECT_ISSUER_ID` و`APP_STORE_CONNECT_KEY_P8_BASE64` (مفتاح API بدور App Manager)، ثم شغّل سير العمل مع اختيار `upload`.
+- قبل ذلك على حساب Apple Developer: سجّل المعرّف `com.manara.open` في Identifiers، وأنشئ التطبيق في App Store Connect بالمعرّف نفسه.
+- أيقونة iOS تُولَّد بالأمر `py -3 tool/build_open_ios_icon.py <خط عربي عريض>`.
 
 ## التحقّق
 

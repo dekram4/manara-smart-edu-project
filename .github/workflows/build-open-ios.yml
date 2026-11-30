@@ -1,0 +1,228 @@
+name: Build Student Open iOS
+
+# ‏النسخة المفتوحة على iOS — يدويّةٌ فقط، ومستقلّةٌ عن التطبيق الحالي:
+#   • المعرّف com.manara.open والأيقونة AppIconOpen (tool/build_open_ios_icon.py)
+#     يُضبطان هنا في نسخة البناء وحدها؛ مشروعُ Xcode في المستودع يبقى للتطبيق الحالي.
+#   • الاسمُ الظاهر «منارة المعرفة» (Info.plist)، والمفاتيحُ أسرارُ OPEN_* نفسُها.
+#   • رقمُ الإصدار من pubspec، ورقمُ البناء (CFBundleVersion) = رقمُ بناء pubspec
+#     × 10000 + رقمُ هذا التشغيل — يزيد في كلّ تشغيل كما يطلب App Store Connect.
+#
+# ‏ما يُخرجه بحسب الأسرار المضبوطة:
+#   • بلا أسرار Apple: بناءٌ غيرُ موقَّع (--no-codesign) يتحقّق أنّ التطبيق يُبنى
+#     على iOS، ويُرفع Runner.app مضغوطاً. لا يُثبَّت ولا يُرفع إلى المتجر.
+#   • مع APPLE_CERTIFICATE_P12_BASE64 وAPPLE_CERTIFICATE_PASSWORD
+#     وAPPLE_PROVISIONING_PROFILE_BASE64 وAPPLE_TEAM_ID: ملفّ manara-open.ipa
+#     موقَّعٌ للتوزيع عبر App Store.
+#   • ومع APP_STORE_CONNECT_KEY_ID وAPP_STORE_CONNECT_ISSUER_ID
+#     وAPP_STORE_CONNECT_KEY_P8_BASE64، وباختيار upload عند التشغيل: يُرفع
+#     الملفّ إلى App Store Connect (TestFlight). لا رفعَ بغير هذا الاختيار.
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'رفع ملف .ipa إلى App Store Connect (يتطلب أسرار App Store Connect)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      MANARA_EDITION: open
+    defaults:
+      run:
+        working-directory: artifacts/manara-student-flutter
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.8'
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Open edition identity (bundle id, icon, version)
+        run: |
+          set -euo pipefail
+          PBX=ios/Runner.xcodeproj/project.pbxproj
+          sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = com\.manara\.student;/PRODUCT_BUNDLE_IDENTIFIER = com.manara.open;/' "$PBX"
+          sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = com\.manara\.student\.RunnerTests;/PRODUCT_BUNDLE_IDENTIFIER = com.manara.open.RunnerTests;/' "$PBX"
+          sed -i '' 's/ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;/ASSETCATALOG_COMPILER_APPICON_NAME = AppIconOpen;/' "$PBX"
+          if grep -q 'com\.manara\.student' "$PBX"; then
+            echo "::error::بقي com.manara.student في المشروع."
+            exit 1
+          fi
+          test -f ios/Runner/Assets.xcassets/AppIconOpen.appiconset/Icon-App-1024x1024@1x.png
+          NAME=$(grep -E '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/')
+          BUILD=$(grep -E '^version:' pubspec.yaml | sed -E 's/^version:[^+]*\+([0-9]+).*/\1/')
+          CODE=$(( BUILD * 10000 + GITHUB_RUN_NUMBER ))
+          echo "OPEN_VERSION_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "OPEN_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "bundle id: com.manara.open, version $NAME ($CODE)"
+
+      - name: Check open edition secrets
+        run: |
+          set -euo pipefail
+          if [ -z "${OPEN_SUPABASE_URL:-}" ] || [ -z "${OPEN_SUPABASE_ANON_KEY:-}" ] || [ -z "${OPEN_API_BASE_URL:-}" ]; then
+            echo "::error::OPEN_SUPABASE_URL و OPEN_SUPABASE_ANON_KEY و OPEN_API_BASE_URL كلُّها لازمة."
+            exit 1
+          fi
+          case "$OPEN_SUPABASE_URL" in
+            *yvvgvbwokclinsiabmzx*) ;;
+            *) echo "::error::OPEN_SUPABASE_URL ليس مشروع manara-open-app."; exit 1 ;;
+          esac
+          if [ -n "${APPLE_CERTIFICATE_P12_BASE64:-}" ] && [ -n "${APPLE_CERTIFICATE_PASSWORD:-}" ] \
+             && [ -n "${APPLE_PROVISIONING_PROFILE_BASE64:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+            echo "signing: App Store distribution"
+          else
+            echo "SIGNED=0" >> "$GITHUB_ENV"
+            echo "::warning::أسرار التوقيع من Apple غير مضبوطة — بناءٌ غير موقَّع للتحقّق فقط، بلا ملف .ipa."
+          fi
+        env:
+          OPEN_SUPABASE_URL: ${{ secrets.OPEN_SUPABASE_URL }}
+          OPEN_SUPABASE_ANON_KEY: ${{ secrets.OPEN_SUPABASE_ANON_KEY }}
+          OPEN_API_BASE_URL: ${{ secrets.OPEN_API_BASE_URL }}
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Build unsigned (verification only)
+        if: env.SIGNED == '0'
+        run: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign \
+            --build-name="$OPEN_VERSION_NAME" --build-number="$OPEN_VERSION_CODE" \
+            --dart-define=MANARA_EDITION=open \
+            --dart-define=SUPABASE_URL="$OPEN_SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$OPEN_SUPABASE_ANON_KEY" \
+            --dart-define=API_BASE_URL="$OPEN_API_BASE_URL"
+          APP=build/ios/iphoneos/Runner.app
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleDisplayName' \
+            -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' "$APP/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = "com.manara.open"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP/Info.plist")" = "منارة المعرفة"
+          ditto -c -k --keepParent "$APP" ../../manara-open-unsigned-app.zip
+        env:
+          OPEN_SUPABASE_URL: ${{ secrets.OPEN_SUPABASE_URL }}
+          OPEN_SUPABASE_ANON_KEY: ${{ secrets.OPEN_SUPABASE_ANON_KEY }}
+          OPEN_API_BASE_URL: ${{ secrets.OPEN_API_BASE_URL }}
+
+      - name: Upload unsigned app
+        if: env.SIGNED == '0'
+        uses: actions/upload-artifact@v6
+        with:
+          name: open-edition-ios-unsigned
+          path: manara-open-unsigned-app.zip
+
+      - name: Install signing certificate and profile
+        if: env.SIGNED == '1'
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/manara-signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
+          echo "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychain -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+          PROFILE="$RUNNER_TEMP/profile.mobileprovision"
+          echo "$APPLE_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$PROFILE"
+          security cms -D -i "$PROFILE" > "$RUNNER_TEMP/profile.plist"
+          UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/profile.plist")
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")
+          APP_ID=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$RUNNER_TEMP/profile.plist")
+          echo "profile: $PROFILE_NAME ($APP_ID)"
+          if [ "$APP_ID" != "$APPLE_TEAM_ID.com.manara.open" ]; then
+            echo "::error::ملفّ التزويد ليس لـ com.manara.open في الفريق المضبوط (وجدتُ $APP_ID)."
+            exit 1
+          fi
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$PROFILE" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+          for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$dir" && cp "$PROFILE" "$dir/$UUID.mobileprovision"
+          done
+
+          # ‏توقيعٌ يدويّ لهدف Runner وحده (إعداداتُه تعرَّف بمعرّفه).
+          PBX=ios/Runner.xcodeproj/project.pbxproj
+          sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = com\.manara\.open;/PRODUCT_BUNDLE_IDENTIFIER = com.manara.open; CODE_SIGN_STYLE = Manual; DEVELOPMENT_TEAM = $APPLE_TEAM_ID; PROVISIONING_PROFILE_SPECIFIER = \"$PROFILE_NAME\"; CODE_SIGN_IDENTITY = \"Apple Distribution\";/" "$PBX"
+
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict><key>com.manara.open</key><string>$PROFILE_NAME</string></dict>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Build signed IPA
+        if: env.SIGNED == '1'
+        run: |
+          set -euo pipefail
+          flutter build ipa --release \
+            --export-options-plist="$RUNNER_TEMP/ExportOptions.plist" \
+            --build-name="$OPEN_VERSION_NAME" --build-number="$OPEN_VERSION_CODE" \
+            --dart-define=MANARA_EDITION=open \
+            --dart-define=SUPABASE_URL="$OPEN_SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$OPEN_SUPABASE_ANON_KEY" \
+            --dart-define=API_BASE_URL="$OPEN_API_BASE_URL"
+          IPA=$(ls build/ios/ipa/*.ipa | head -1)
+          cp "$IPA" ../../manara-open.ipa
+          echo "### manara-open.ipa — $OPEN_VERSION_NAME ($OPEN_VERSION_CODE)" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          OPEN_SUPABASE_URL: ${{ secrets.OPEN_SUPABASE_URL }}
+          OPEN_SUPABASE_ANON_KEY: ${{ secrets.OPEN_SUPABASE_ANON_KEY }}
+          OPEN_API_BASE_URL: ${{ secrets.OPEN_API_BASE_URL }}
+
+      - name: Upload IPA Artifact
+        if: env.SIGNED == '1'
+        uses: actions/upload-artifact@v6
+        with:
+          name: open-edition-ipa
+          path: manara-open.ipa
+
+      - name: Upload to App Store Connect
+        if: env.SIGNED == '1' && inputs.upload
+        run: |
+          set -euo pipefail
+          if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_ISSUER_ID:-}" ] || [ -z "${ASC_KEY_P8_BASE64:-}" ]; then
+            echo "::error::أسرار App Store Connect (APP_STORE_CONNECT_KEY_ID/ISSUER_ID/KEY_P8_BASE64) غير مضبوطة."
+            exit 1
+          fi
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+          xcrun altool --upload-app --type ios --file ../../manara-open.ipa \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          rm -f "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_P8_BASE64 }}
+
+      - name: Remove signing keychain
+        if: always() && env.SIGNED == '1'
+        run: security delete-keychain "$RUNNER_TEMP/manara-signing.keychain-db" || true
