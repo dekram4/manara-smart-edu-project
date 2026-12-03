@@ -32,11 +32,12 @@ bool? _openEditionOverride;
 void debugOverrideOpenEdition(bool? value) => _openEditionOverride = value;
 
 /// بطاقاتُ واجهة الطالب المخفيّة في النسخة المفتوحة (بمعرّفها: ما بعد `portal.`):
-/// حلُّ المسائل، والدردشة، والمعلم الافتراضي، واللقاء المباشر، وتحدَّ زملاءك.
+/// حلُّ المسائل، والدردشة، والمعلم الافتراضي، واللقاء المباشر، وتحدَّ زملاءك،
+/// وعالمُ الترفيه.
 ///
 /// تُخفى من العرض وحده: شاشاتُها ومنطقُها ومساراتُها في الكود كما هي، وفي
 /// النسخة العادية تظهر وتعمل كما كانت.
-const Set<String> openEditionHiddenCards = {'solver', 'chat', 'tutor', 'meeting', 'challenge'};
+const Set<String> openEditionHiddenCards = {'solver', 'chat', 'tutor', 'meeting', 'challenge', 'games'};
 
 /// هل تُخفى البطاقة [cardId] في هذه النسخة؟
 bool cardHiddenByEdition(String cardId, {bool? openEdition}) =>

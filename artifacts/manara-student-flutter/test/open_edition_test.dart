@@ -166,14 +166,14 @@ void main() {
   });
 
   group('بطاقاتُ النسخة المفتوحة', () {
-    const hidden = ['solver', 'chat', 'tutor', 'meeting', 'challenge'];
+    const hidden = ['solver', 'chat', 'tutor', 'meeting', 'challenge', 'games'];
 
-    test('خمسُ بطاقاتٍ تُخفى في المفتوحة وحدها', () {
+    test('ستُّ بطاقاتٍ (ومنها «عالم الترفيه») تُخفى في المفتوحة وحدها', () {
       for (final card in hidden) {
         expect(cardHiddenByEdition(card, openEdition: true), isTrue, reason: card);
         expect(cardHiddenByEdition(card, openEdition: false), isFalse, reason: card);
       }
-      for (final card in ['lesson', 'cinema', 'games', 'personality', 'quiz', 'study', 'recite', 'write']) {
+      for (final card in ['lesson', 'cinema', 'personality', 'quiz', 'study', 'recite', 'write']) {
         expect(cardHiddenByEdition(card, openEdition: true), isFalse, reason: card);
       }
       // ‏والتطبيقُ الحالي (بلا MANARA_EDITION): لا شيء مخفيّ.
@@ -185,7 +185,7 @@ void main() {
     setUp(() => homeAuth = StudentAuthService(SupabaseClient('http://127.0.0.1:1', 'test-key'), apiBaseUrl: ''));
 
     /// البطاقاتُ الظاهرة، وما في رأس الواجهة: شاراتُ المستوى والجواهر، وزرُّ «تغيير الدرس» الكبير.
-    Future<({List<String> cards, bool stats, bool bigChangeLesson})> home(WidgetTester tester) async {
+    Future<({List<String> cards, List<double> gaps, bool stats, bool bigChangeLesson})> home(WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -205,27 +205,36 @@ void main() {
             .evaluate())
           (e.widget.key! as ValueKey<String>).value.replaceFirst('portal-tile-portal.', ''),
       ];
+      // ‏المسافاتُ بين إطارات البطاقات المتجاورة، مرتّبةً على الشريط.
+      final frames = [
+        for (final e in find
+            .byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('portal-frame-'))
+            .evaluate())
+          tester.getRect(find.byWidget(e.widget)),
+      ]..sort((a, b) => a.left.compareTo(b.left));
+      final gaps = [for (var i = 1; i < frames.length; i++) frames[i].left - frames[i - 1].right];
       final stats = find.text(tr('home.level')).evaluate().isNotEmpty || find.text(tr('home.gem')).evaluate().isNotEmpty;
       final big = find.byKey(const ValueKey('open-change-lesson')).evaluate().isNotEmpty;
       await tester.pumpWidget(const SizedBox());
-      return (cards: keys, stats: stats, bigChangeLesson: big);
+      return (cards: keys, gaps: gaps, stats: stats, bigChangeLesson: big);
     }
 
-    testWidgets('النسخةُ العادية: البطاقاتُ الخمس والمستوى والجواهر كما كانت', (tester) async {
+    testWidgets('النسخةُ العادية: البطاقاتُ الستّ (ومنها «عالم الترفيه») والمستوى والجواهر كما كانت', (tester) async {
       final view = await home(tester);
       expect(view.cards, containsAll(hidden));
       expect(view.stats, isTrue);
       expect(view.bigChangeLesson, isFalse);
     });
 
-    testWidgets('النسخةُ المفتوحة: تختفي الخمس وتبقى البقيّة', (tester) async {
+    testWidgets('النسخةُ المفتوحة: تختفي الستّ وتبقى البقيّة متتاليةً بلا فراغ', (tester) async {
       debugOverrideOpenEdition(true);
       addTearDown(() => debugOverrideOpenEdition(null));
       final view = await home(tester);
       for (final card in hidden) {
         expect(view.cards, isNot(contains(card)), reason: card);
       }
-      expect(view.cards, containsAll(['lesson', 'cinema', 'games', 'personality', 'quiz', 'study']));
+      expect(view.cards, containsAll(['lesson', 'cinema', 'personality', 'quiz', 'study']));
+      expect(view.gaps, everyElement(closeTo(12, 0.5)), reason: 'البطاقاتُ متتاليةٌ بالمسافة نفسها، بلا مكانٍ فارغ');
       expect(view.stats, isFalse, reason: 'لا مستوى ولا XP ولا جواهر');
       expect(view.bigChangeLesson, isTrue, reason: 'زرُّ «تغيير الدرس» كبيراً مكانَها');
     });
