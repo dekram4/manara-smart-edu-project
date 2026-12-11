@@ -43,49 +43,115 @@ class DemoMode {
   // ‏والدروس ظاهرةٌ مفتوحة. والقيودُ كلُّها بعد الدخول، داخل البطاقات.
 
   // ── ما بداخل البطاقات ──
+  // ‏الأرقامُ أدناه افتراضيّة: يغيّرها المشرف من لوحته («صلاحيات الزائر»)،
+  // ‏ويطبّقها [DemoRules] عند دخول الزائر. وما لم يصل من الخادم يبقى كما هنا.
 
-  /// قلمي السحري: كلُّ الحروف والأرقام ظاهرة، وأوّلُ أربعةٍ مفتوحة من كلٍّ
-  /// منها (الحروف العربية والإنجليزية، والأرقام العربية والإنجليزية).
-  static const tracingItems = 4;
+  /// قلمي السحري: كلُّ الحروف والأرقام ظاهرة، وأوّلُ [tracingItems] مفتوحة
+  /// من كلٍّ منها (الحروف العربية والإنجليزية، والأرقام العربية والإنجليزية).
+  static int tracingItems = defaultTracingItems;
+  static const defaultTracingItems = 4;
   static bool allowsTracing(int index) => !active || index < tracingItems;
 
-  /// المذاكرة: «المقلاع» وحده — على الرفّ وفي شريط التبديل داخل اللعبة.
+  /// المذاكرة: الألعابُ المفتوحة — على الرفّ وفي شريط التبديل داخل اللعبة.
+  /// «المقلاع» أوّلُها افتراضياً، وهو البديلُ حين تُقفل لعبةٌ مختارة.
   static const studyGame = 'slingshot';
-  static bool allowsStudyGame(String style) => !active || style == studyGame;
+  static Set<String> studyGames = {studyGame};
+  static bool allowsStudyGame(String style) => !active || studyGames.contains(style);
 
-  /// شرح الدرس: كلُّ مقاطع الدرس ظاهرة، والأوّلُ وحده يعمل.
-  static const lessonSegments = 1;
+  /// اللعبةُ التي تُفتح بدلاً من لعبةٍ مقفلة: أوّلُ المفتوح، وإلا «المقلاع».
+  static String get fallbackStudyGame => studyGames.isEmpty ? studyGame : studyGames.first;
+
+  /// شرح الدرس: كلُّ مقاطع الدرس ظاهرة، وأوّلُ [lessonSegments] تعمل.
+  static int lessonSegments = 1;
   static bool allowsSegment(int index) => !active || index < lessonSegments;
 
-  /// سينما منارة: كلُّ الفيديوهات ظاهرة وواحدٌ يعمل. عالم الترفيه: كلُّ
-  /// الألعاب ظاهرة وواحدةٌ تعمل. شخصيتي: شخصيتان.
-  static const cinemaVideos = 1;
-  static const entertainmentGames = 1;
-  static const avatars = 2;
+  /// سينما منارة: كلُّ الفيديوهات ظاهرة وبعضُها يعمل. عالم الترفيه: كلُّ
+  /// الألعاب ظاهرة وبعضُها يعمل. شخصيتي: بعضُ الشخصيات.
+  static int cinemaVideos = 1;
+  static int entertainmentGames = 1;
+  static int avatars = 2;
 
-  /// مركز الاختبارات: سؤالان لكل درس.
-  static const quizQuestions = 2;
+  /// مركز الاختبارات: عددُ الأسئلة لكل درس.
+  static int quizQuestions = 2;
 
-  /// لعبةُ الألوان في عالم الحكايات: سؤالان بالعربية وسؤالان بالإنجليزية.
-  static const kgColorQuestions = 2;
+  /// لعبةُ الألوان في عالم الحكايات: عددُ الأسئلة بكل لغة.
+  static int kgColorQuestions = 2;
 
-  /// الدردشة: محادثتان كتابيتان ومحادثتان صوتيتان مع حسابٍ افتراضيّ، بلا صور.
-  static const chatTexts = 2;
-  static const chatVoices = 2;
+  /// الدردشة: محادثاتٌ كتابيةٌ وصوتيةٌ مع حسابٍ افتراضيّ، بلا صور.
+  static int chatTexts = 2;
+  static int chatVoices = 2;
 
-  /// تعليم القرآن: سورةُ الفاتحة وحدها.
-  static bool allowsSurah(String name) => !active || name.contains('الفاتحة') || name.toLowerCase().contains('fatiha');
+  /// تعليم القرآن: سورةُ الفاتحة وحدها، إلا إن فتح المشرف السورَ كلَّها.
+  static bool allSurahs = false;
+  static bool allowsSurah(String name) =>
+      !active || allSurahs || name.contains('الفاتحة') || name.toLowerCase().contains('fatiha');
 
   /// يقصّ [items] إلى [limit] للزائر، ويتركها كما هي لغيره.
   static List<T> limit<T>(List<T> items, int limit) =>
       active && items.length > limit ? items.sublist(0, limit) : items;
 
   /// بطاقاتٌ تُعرَّف للزائر برسالةٍ تشرحها، ولا تُفتح.
-  static const teaserCards = {'meeting', 'tutor'};
+  static Set<String> teaserCards = {'meeting', 'tutor'};
 
-  /// «حلّ المسائل»: سؤالان (مكتوبان أو بالصوت أو بالصورة)، ثم القفل.
-  static const solverQuestions = 2;
+  /// «حلّ المسائل»: عددُ الأسئلة (مكتوبةً أو بالصوت أو بالصورة)، ثم القفل.
+  static int solverQuestions = 2;
 
-  /// «تحدَّ زملاءك»: مباراةٌ مع شخصيةٍ افتراضية بثلاثة أسئلة.
-  static const duelQuestions = 3;
+  /// «تحدَّ زملاءك»: مباراةٌ مع شخصيةٍ افتراضية بهذا العدد من الأسئلة.
+  static int duelQuestions = 3;
+
+  /// يطبّق قيوداً من الخادم ([DemoRules])؛ وما غاب منها أو فسد يأخذ الافتراضيّ.
+  static void applyRules(Map<String, dynamic>? rules) {
+    resetRules();
+    if (rules == null) return;
+    int n(String key, int fallback) {
+      final value = rules[key];
+      final parsed = value is num ? value.toInt() : int.tryParse('${value ?? ''}');
+      if (parsed == null) return fallback;
+      return parsed.clamp(0, 999);
+    }
+
+    Set<String>? names(String key) {
+      final value = rules[key];
+      if (value is! List) return null;
+      return {for (final item in value) if (item is String && item.trim().isNotEmpty) item.trim()};
+    }
+
+    tracingItems = n('tracingItems', tracingItems);
+    lessonSegments = n('lessonSegments', lessonSegments);
+    cinemaVideos = n('cinemaVideos', cinemaVideos);
+    entertainmentGames = n('entertainmentGames', entertainmentGames);
+    avatars = n('avatars', avatars);
+    quizQuestions = n('quizQuestions', quizQuestions);
+    kgColorQuestions = n('kgColorQuestions', kgColorQuestions);
+    chatTexts = n('chatTexts', chatTexts);
+    chatVoices = n('chatVoices', chatVoices);
+    solverQuestions = n('solverQuestions', solverQuestions);
+    // ‏مباراةٌ بلا أسئلةٍ لا تُلعب: سؤالٌ واحدٌ على الأقل.
+    duelQuestions = n('duelQuestions', duelQuestions).clamp(1, 999);
+    // ‏لا تُقفل المذاكرةُ كلُّها: قائمةٌ فارغةٌ تُبقي «المقلاع».
+    final games = names('studyGames');
+    if (games != null) studyGames = games.isEmpty ? {studyGame} : games;
+    final teasers = names('teaserCards');
+    if (teasers != null) teaserCards = teasers;
+    final surahs = rules['allSurahs'];
+    if (surahs is bool) allSurahs = surahs;
+  }
+
+  /// يرجع كلُّ قيدٍ إلى رقمه الافتراضيّ.
+  static void resetRules() {
+    tracingItems = defaultTracingItems;
+    studyGames = {studyGame};
+    lessonSegments = 1;
+    cinemaVideos = 1;
+    entertainmentGames = 1;
+    avatars = 2;
+    quizQuestions = 2;
+    kgColorQuestions = 2;
+    chatTexts = 2;
+    chatVoices = 2;
+    allSurahs = false;
+    teaserCards = {'meeting', 'tutor'};
+    solverQuestions = 2;
+    duelQuestions = 3;
+  }
 }

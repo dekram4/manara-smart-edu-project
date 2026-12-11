@@ -809,9 +809,13 @@ class _GamePage extends StatefulWidget {
 
 class _GamePageState extends State<_GamePage> {
   late StudyGame _game = widget.first;
-  // ‏الزائر: «المقلاع» وحده، أيّاً كان الغلافُ الذي فُتحت منه الصفحة.
-  late QuizGameStyle _style =
-      DemoMode.allowsStudyGame(widget.style.name) ? widget.style : QuizGameStyle.slingshot;
+  // ‏الزائر: لعبةٌ مفتوحةٌ له وحدها، أيّاً كان الغلافُ الذي فُتحت منه الصفحة.
+  late QuizGameStyle _style = DemoMode.allowsStudyGame(widget.style.name)
+      ? widget.style
+      : QuizGameStyle.values.firstWhere(
+          (style) => style.name == DemoMode.fallbackStudyGame,
+          orElse: () => QuizGameStyle.slingshot,
+        );
   int _round = 0;
   bool _preparing = false;
 

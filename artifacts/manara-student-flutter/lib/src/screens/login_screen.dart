@@ -25,6 +25,7 @@ import 'academic_selection_screen.dart';
 import '../services/open_edition_service.dart';
 import '../services/open_entry_flow.dart';
 import '../services/demo_mode.dart';
+import '../services/demo_rules.dart';
 import '../widgets/demo_ui.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -397,6 +398,8 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       final student = await service.signInDemo(track);
+      // ‏قيودُ الزائر كما ضبطها المشرف، قبل أن يرى أيَّ بطاقة.
+      await DemoRules.load(widget.apiBaseUrl);
       if (!mounted) return;
       DemoMode.enterFor(student);
       DemoMode.plansBaseUrl = widget.apiBaseUrl;

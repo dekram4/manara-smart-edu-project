@@ -21,6 +21,7 @@ import PermissionPackages from './PermissionPackages';
 import AdminVideoNotifications from './AdminVideoNotifications';
 import DuelQuestionReview from '../shared/DuelQuestionReview';
 import CardPermissions from '../shared/CardPermissions';
+import GuestPermissions from './GuestPermissions';
 import TeacherCertificates from '../teacher/TeacherCertificates';
 import VideoNotificationBadge from './VideoNotificationBadge';
 import JoinRequests from './JoinRequests';
@@ -53,6 +54,7 @@ import {
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
+  UserRoundSearch,
   Swords,
   UsersRound,
 } from 'lucide-react';
@@ -66,6 +68,7 @@ const ADMIN_PAGES = [
   'VIDEO_NOTIFICATIONS',
   'DUEL_QUESTIONS',
   'CARD_PERMISSIONS',
+  'GUEST_PERMISSIONS',
   'CERTIFICATES',
   'JOIN_REQUESTS',
 ] as AdminMenuType[];
@@ -83,6 +86,7 @@ const ADMIN_MENU: { id: AdminMenuType; label: string; icon: LucideIcon }[] = [
   { id: AdminMenuType.QUIZ_MANAGEMENT, label: 'إدارة الاختبارات', icon: ClipboardList },
   { id: 'DUEL_QUESTIONS' as AdminMenuType, label: 'أسئلة «تحدَّ زملاءك»', icon: Swords },
   { id: 'CARD_PERMISSIONS' as AdminMenuType, label: 'صلاحيات البطاقات', icon: ShieldCheck },
+  { id: 'GUEST_PERMISSIONS' as AdminMenuType, label: 'صلاحيات الزائر', icon: UserRoundSearch },
   { id: AdminMenuType.REPORTS, label: 'التقارير', icon: ChartColumn },
   { id: 'CERTIFICATES' as AdminMenuType, label: 'الشهادات', icon: Award },
   { id: 'PERMISSION_PACKAGES' as AdminMenuType, label: 'إدارة الصلاحيات', icon: Package },
@@ -248,6 +252,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
       case 'VIDEO_NOTIFICATIONS' as AdminMenuType: return <AdminVideoNotifications />;
       case 'DUEL_QUESTIONS' as AdminMenuType: return <DuelQuestionReview role="admin" />;
       case 'CARD_PERMISSIONS' as AdminMenuType: return <CardPermissions role="admin" />;
+      case 'GUEST_PERMISSIONS' as AdminMenuType: return <GuestPermissions />;
       case 'JOIN_REQUESTS' as AdminMenuType: return <JoinRequests />;
       case 'CERTIFICATES' as AdminMenuType: return <TeacherCertificates teacherId="" teacherName="مشرف النظام" issuerRole="admin" />;
       default: return <DashboardHome stats={stats} onRefresh={refreshStats} />;

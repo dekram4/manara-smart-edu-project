@@ -19,6 +19,7 @@ import appSettingsRouter from "./appSettings";
 import studentProfileRouter from "./studentProfile";
 import youtubeStatusRouter from "./youtubeStatus";
 import joinRequestsRouter from "./joinRequests";
+import demoRulesRouter from "./demoRules";
 
 const router: IRouter = Router();
 
@@ -40,6 +41,7 @@ router.use(appSettingsRouter);
 router.use(studentProfileRouter);
 router.use(youtubeStatusRouter);
 router.use(joinRequestsRouter);
+router.use(demoRulesRouter);
 router.use(mediaRouter);
 router.use(gameEmbedRouter);
 router.use(supabaseBridgeRouter);

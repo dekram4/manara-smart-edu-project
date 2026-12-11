@@ -48,6 +48,7 @@ const SCENES: Record<string, string> = {
   QUIZ_MANAGEMENT: 'quiz',
   DUEL_QUESTIONS: 'games',
   CARD_PERMISSIONS: 'tools',
+  GUEST_PERMISSIONS: 'tools',
   PERMISSION_PACKAGES: 'tools',
   REPORTS: 'lab',
   CERTIFICATES: 'trophy',
