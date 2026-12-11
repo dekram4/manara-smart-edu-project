@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:gal/gal.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../services/coloring_canvas.dart';
 import '../services/coloring_cloud.dart';
 import '../services/drawing_studio.dart';
+import '../services/image_compress.dart';
 import '../services/student_settings.dart';
 import '../services/student_sound_service.dart';
 import '../theme/student_theme.dart';
@@ -16,7 +20,7 @@ import '../theme/student_theme.dart';
 /// وأشكالٌ ومسطرة، وتدرّج، وقطّارةٌ ولوحةُ ألوانٍ دقيقة تُحفظ فيها ألوانُ
 /// الطالب، وتراجعٌ وإعادة.
 class DrawingStudioScreen extends StatefulWidget {
-  const DrawingStudioScreen({super.key, this.account, this.saveToPhotos, this.initial});
+  const DrawingStudioScreen({super.key, this.account, this.saveToPhotos, this.initial, this.saveFile, this.pickImage});
 
   final ColoringAccount? account;
 
@@ -26,11 +30,24 @@ class DrawingStudioScreen extends StatefulWidget {
   /// مشروعٌ يُفتح بدل ورقةٍ بيضاء.
   final StudioController? initial;
 
+  /// للاختبار: حفظُ ملفّ الصورة أو مشاركتُه.
+  final Future<bool> Function(String name, Uint8List png)? saveFile;
+
+  /// للاختبار: صورةٌ تُستورد بدل منتقي الصور.
+  final Future<Uint8List?> Function()? pickImage;
+
   @override
   State<DrawingStudioScreen> createState() => DrawingStudioScreenState();
 }
 
-enum StudioTool { brush, fill, shape, gradient, eyedropper }
+enum StudioTool { brush, fill, shape, gradient, eyedropper, select }
+
+/// تحويلُ العنصر العائم: حرٌّ (تحريكٌ وتكبيرٌ وتدويرٌ ومطّ)، وإمالة، ومنظور،
+/// وتشويهٌ بشبكة.
+enum StudioTransformMode { free, skew, perspective, warp }
+
+/// التحديد: مستطيلٌ أو حرٌّ باليد (لاسو).
+enum StudioSelectShape { rect, lasso }
 
 String _t(String ar, String en) => StudentSettings.isArabic ? ar : en;
 
@@ -42,7 +59,24 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
   bool _filled = false;
   bool _radial = false;
   bool _ruler = false;
-  bool _mirror = false;
+  bool _circle = false;
+  StudioSymmetry _symmetry = StudioSymmetry.none;
+
+  /// الدلو الذكي: حساسيةُ اللون (٠–١٠٠٪) وتمدّدُ الحافّة بالنقاط.
+  double _tolerance = 0.15;
+  int _expand = 1;
+
+  StudioTransformMode _xMode = StudioTransformMode.free;
+  StudioSelectShape _selectShape = StudioSelectShape.rect;
+  final List<Offset> _selDraft = [];
+
+  /// الواجهة: اللوحةُ الجانبية مطويّة، وملءُ الشاشة.
+  bool _panelOpen = true;
+  bool _fullscreen = false;
+  final Set<String> _collapsed = {};
+
+  /// الملصقُ الجديد في طبقةٍ مستقلّة.
+  bool _stickerNewLayer = true;
 
   /// مثبّتُ الخطّ: ٠ بلا تنعيم.
   double _stabilizer = 0.3;
@@ -50,10 +84,27 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
   // ── التكبير والتحريك بإصبعين ──
   double _zoom = 1;
   Offset _pan = Offset.zero;
+
+  /// تدويرُ اللوحة بإصبعين — بالراديان.
+  double _rot = 0;
+  double _pinchAngle = 0;
+  double _pinchRot = 0;
+  Offset _pinchAnchor = Offset.zero;
+
+  /// قرصُ العنصر العائم بإصبعين: شبكتُه ونقطةُ البدء بوحدات اللوحة.
+  List<Offset>? _pinchGrid;
+  Offset _pinchDocFocal = Offset.zero;
+
+  /// سحبُ مقبضٍ من مقابض العنصر العائم.
+  _Handle? _drag;
+  List<Offset>? _dragGrid;
+  Offset _dragFrom = Offset.zero;
+
+  @visibleForTesting
+  double get rotation => _rot;
   final Map<int, Offset> _points = {};
   double _pinchDist = 1;
   double _pinchZoom = 1;
-  Offset _pinchPan = Offset.zero;
   Offset _pinchFocal = Offset.zero;
 
   @visibleForTesting
@@ -108,6 +159,27 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
     StudioBrush.sketch: (Icons.gesture_rounded, 'قلم تخطيط', 'Sketch'),
     StudioBrush.marker: (Icons.border_color_rounded, 'قلم تحديد', 'Marker'),
     StudioBrush.eraser: (Icons.auto_fix_normal_rounded, 'ممحاة', 'Eraser'),
+    StudioBrush.softPen: (Icons.edit_note_rounded, 'حبر ناعم', 'Soft ink'),
+    StudioBrush.shading: (Icons.gradient_rounded, 'تظليل', 'Shading'),
+    StudioBrush.softEraser: (Icons.blur_circular_rounded, 'ممحاة ناعمة', 'Soft eraser'),
+    StudioBrush.stars: (Icons.auto_awesome_rounded, 'نجوم', 'Stars'),
+    StudioBrush.hearts: (Icons.favorite_rounded, 'قلوب', 'Hearts'),
+    StudioBrush.rainbow: (Icons.looks_rounded, 'قوس قزح', 'Rainbow'),
+  };
+
+  static const _symmetries = <StudioSymmetry, (IconData, String, String)>{
+    StudioSymmetry.none: (Icons.do_not_disturb_alt_rounded, 'بلا', 'Off'),
+    StudioSymmetry.vertical: (Icons.flip_rounded, 'عمودي', 'Vertical'),
+    StudioSymmetry.horizontal: (Icons.flip_camera_android_rounded, 'أفقي', 'Horizontal'),
+    StudioSymmetry.quad: (Icons.grid_view_rounded, 'رباعي', 'Four-way'),
+    StudioSymmetry.radial: (Icons.filter_vintage_rounded, 'دائري', 'Radial'),
+  };
+
+  static const _transformModes = <StudioTransformMode, (IconData, String, String)>{
+    StudioTransformMode.free: (Icons.open_with_rounded, 'حرّ', 'Free'),
+    StudioTransformMode.skew: (Icons.format_italic_rounded, 'إمالة', 'Skew'),
+    StudioTransformMode.perspective: (Icons.view_in_ar_rounded, 'منظور', 'Perspective'),
+    StudioTransformMode.warp: (Icons.grid_4x4_rounded, 'تشويه شبكي', 'Mesh warp'),
   };
 
   static const shapes = <StudioShape, (IconData, String, String)>{
@@ -164,8 +236,9 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
         gradient: _tool == StudioTool.gradient,
         radial: _radial,
         ruler: _ruler,
+        circle: _circle,
         stabilizer: _stabilizer,
-        mirror: _mirror,
+        symmetry: _symmetry,
       );
 
   void _toast(String text) {
@@ -178,10 +251,13 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
 
   void _setColor(Color c) {
     HapticFeedback.selectionClick();
+    // ‏والعنصرُ العائمُ مصبوغ: يتبع اللونَ الجديد.
+    final f = _controller.floating;
+    if (f != null && f.element.tint != StudioTint.none) _controller.updateFloating(f.element.copyWith(tintColor: c));
     setState(() {
       _color = c;
       if (_tool == StudioTool.eyedropper) _tool = StudioTool.brush;
-      if (_brush == StudioBrush.eraser) _brush = StudioBrush.inkPen;
+      if (_brush.isEraser) _brush = StudioBrush.inkPen;
     });
   }
 
@@ -191,7 +267,7 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
     setState(() {
       _color = picked;
       _tool = StudioTool.brush;
-      if (_brush == StudioBrush.eraser) _brush = StudioBrush.inkPen;
+      if (_brush.isEraser) _brush = StudioBrush.inkPen;
     });
     _toast(_t('أخذتُ اللون من الرسمة', 'Colour picked from the drawing'));
   }
@@ -221,13 +297,31 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
             title: Text(_t('احفظ صورةً في استوديو الجهاز', 'Save a picture to Photos')),
             onTap: () => Navigator.pop(context, 'photos'),
           ),
+          ListTile(
+            key: const ValueKey('studio-save-file'),
+            leading: const Icon(Icons.ios_share_rounded),
+            title: Text(_t('احفظ أو شارك ملفّ صورة', 'Save or share an image file')),
+            onTap: () => Navigator.pop(context, 'file'),
+          ),
         ]),
       ),
     );
     if (target == null || !mounted) return;
+    // ‏العنصرُ العائم يُثبَّت أوّلاً: الحفظُ يدمج كلَّ الطبقات والعناصر.
+    if (_controller.floating != null) _controller.commitFloating();
+    if (_controller.selection != null) _controller.setSelection(null);
     setState(() => _saving = true);
     try {
-      if (target == 'project') {
+      await _controller.prepareForSave();
+      if (target == 'file') {
+        final png = await _controller.toPng();
+        final name = 'manara_studio_${DateTime.now().millisecondsSinceEpoch}.png';
+        final saver = widget.saveFile ??
+            (String name, Uint8List bytes) async =>
+                await FilePicker.platform.saveFile(fileName: name, bytes: bytes, type: FileType.image) != null;
+        final ok = png != null && await saver(name, png).catchError((_) => false);
+        _toast(ok ? _t('حُفظ ملفّ الصورة ✓', 'Image file saved ✓') : _t('لم يُحفظ الملفّ', 'The file was not saved'));
+      } else if (target == 'project') {
         await StudioProjects.save(_owner, _controller);
         // ‏وفي «لوحاتي» نفسِها التي تحفظ فيها «لوحة الألوان»: فتظهر في الدردشة
         // عند «أرسل رسمة» وفي معرض اللوحات. نسخةٌ مستقلّة: ما يُرسم بعد الحفظ لا
@@ -256,14 +350,20 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
     }
   }
 
-  /// الدلو: يملأ منطقةَ القالب تحت اللمسة.
-  void _fill(Offset at) {
+  /// الدلو: يملأ منطقةَ القالب تحت اللمسة، وبلا قالبٍ يملأ المساحةَ المتّصلة
+  /// كما تُرى (الدلو الذكي بحساسيته وتمدّده).
+  Future<void> _fill(Offset at) async {
     if (_controller.activeLocked) {
       _toast(_t('🔒 هذه الطبقة مقفلة — افتح القفل لتلوّن عليها', '🔒 This layer is locked — unlock it to paint'));
       return;
     }
-    if (!_controller.fillAt(at, _color, opacity: _opacity)) {
-      _toast(_t('الدلو يلوّن رسومات «قوالب جاهزة» — افتح قالباً أولاً', 'The fill bucket colours Templates — open one first'));
+    final ok = _controller.templateId != null
+        ? _controller.fillAt(at, _color, opacity: _opacity)
+        : await _controller.smartFill(at, _color,
+            opacity: _opacity, tolerance: (_tolerance * 255).round(), expand: _expand);
+    if (!mounted) return;
+    if (!ok) {
+      _toast(_t('لا مساحة تُملأ هنا', 'Nothing to fill here'));
       return;
     }
     HapticFeedback.lightImpact();
@@ -398,6 +498,8 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
       _controller = next;
       _zoom = 1;
       _pan = Offset.zero;
+      _rot = 0;
+      _selDraft.clear();
     });
     if (old != widget.initial) old.dispose();
   }
@@ -534,6 +636,184 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
     if (chosen != null && mounted) _setColor(chosen);
   }
 
+  // ── الملصقات والنصّ والصور: عناصرُ عائمةٌ تُحوَّل ثم تُثبَّت ──
+
+  /// ضلعُ اللوحة على الشاشة آخرَ ما رُسمت — لوضع العنصر الجديد في منتصف ما يُرى.
+  double _side = 1;
+
+  Offset get _viewCenter {
+    final c = _toDoc(Offset(_side / 2, _side / 2), _side);
+    return Offset(c.dx.clamp(80.0, studioSize - 80), c.dy.clamp(80.0, studioSize - 80));
+  }
+
+  void _placeElement(StudioElement element, {required bool newLayer}) {
+    if (_controller.floating != null) _controller.commitFloating();
+    if (!newLayer && _controller.activeLocked) {
+      _toast(_t('🔒 هذه الطبقة مقفلة — افتح القفل لتضع عليها', '🔒 This layer is locked — unlock it first'));
+      return;
+    }
+    _controller
+      ..setSelection(null)
+      ..startFloating(element, newLayer: newLayer);
+    setState(() => _xMode = StudioTransformMode.free);
+    _toast(_t('✋ اسحبه، وكبّره أو أدره بإصبعين أو بالمقابض — ثم اضغط ✓',
+        '✋ Drag it, pinch or use the handles to resize and rotate — then tap ✓'));
+  }
+
+  Future<void> _openStickers() async {
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.75,
+          maxChildSize: 0.95,
+          builder: (context, scroll) => StatefulBuilder(
+            builder: (context, setSheet) => ListView(
+              key: const ValueKey('studio-stickers-sheet'),
+              controller: scroll,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              children: [
+                Text('🌟 ${_t('مكتبة الأشكال والملصقات', 'Shapes & stickers')}',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                SwitchListTile(
+                  key: const ValueKey('studio-sticker-newlayer'),
+                  contentPadding: EdgeInsets.zero,
+                  value: _stickerNewLayer,
+                  title: Text(_t('ضعه في طبقة مستقلّة', 'Put it on its own layer')),
+                  onChanged: (v) {
+                    setSheet(() {});
+                    setState(() => _stickerNewLayer = v);
+                  },
+                ),
+                for (final section in studioStickerSections.entries) ...[
+                  const SizedBox(height: 10),
+                  Text(_t(section.value.$1, section.value.$2), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final sticker in studioStickers.where((s) => s.section == section.key))
+                      Tooltip(
+                        message: _t(sticker.ar, sticker.en),
+                        child: GestureDetector(
+                          key: ValueKey('studio-sticker-${sticker.id}'),
+                          onTap: () => Navigator.pop(context, sticker.id),
+                          child: Container(
+                            width: 72,
+                            height: 72,
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: const Color(0xFFC4B5FD), width: 2),
+                            ),
+                            child: CustomPaint(painter: _StickerThumb(sticker)),
+                          ),
+                        ),
+                      ),
+                  ]),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (id == null || !mounted) return;
+    _placeElement(
+      StudioElement(kind: StudioElementKind.sticker, sticker: id, grid: studioRectGrid(_viewCenter, 300, 300)),
+      newLayer: _stickerNewLayer,
+    );
+  }
+
+  Future<void> _addText() async {
+    final text = await showDialog<String>(
+      context: context,
+      builder: (context) => _TextPrompt(
+        title: _t('✍️ اكتب نصّاً', '✍️ Write some text'),
+        fieldKey: const ValueKey('studio-text-field'),
+        okKey: const ValueKey('studio-text-ok'),
+        ok: _t('ضع النصّ', 'Place text'),
+        hint: _t('مثلاً: كان يا ما كان…', 'e.g. Once upon a time…'),
+        multiline: true,
+      ),
+    );
+    final value = text?.trim() ?? '';
+    if (value.isEmpty || !mounted) return;
+    final (_, aspect) = studioTextImage(value, _color);
+    var h = 120.0;
+    var w = h * aspect;
+    if (w > 860) {
+      w = 860;
+      h = w / aspect;
+    }
+    _remember(_color);
+    _placeElement(
+      StudioElement(kind: StudioElementKind.text, text: value, textColor: _color, aspect: aspect, grid: studioRectGrid(_viewCenter, w, h)),
+      newLayer: true,
+    );
+  }
+
+  /// يستورد صورةً من الجهاز إلى طبقةٍ جديدة.
+  Future<void> _importImage() async {
+    Uint8List? bytes;
+    try {
+      if (widget.pickImage != null) {
+        bytes = await widget.pickImage!();
+      } else {
+        final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2048, maxHeight: 2048);
+        bytes = await file?.readAsBytes();
+      }
+    } catch (error) {
+      debugPrint('[studio] image not picked: $error');
+    }
+    if (bytes == null || bytes.isEmpty || !mounted) return;
+    try {
+      // ‏صورةٌ صغيرةٌ تبقى كما هي (بشفافيتها)، والكبيرةُ تُصغَّر — المشروعُ يُحفظ على الجهاز.
+      final packed = await compressForUpload(bytes, maxBytes: 450 * 1024, maxSide: 1400);
+      final codec = await ui.instantiateImageCodec(packed);
+      final frame = await codec.getNextFrame();
+      final image = frame.image;
+      if (!mounted) return;
+      final key = StudioImages.put(packed, image: image);
+      final aspect = image.width / math.max(1, image.height);
+      final w = aspect >= 1 ? 800.0 : 800.0 * aspect;
+      _placeElement(
+        StudioElement(kind: StudioElementKind.image, image: key, aspect: aspect, grid: studioRectGrid(_viewCenter, w, w / aspect)),
+        newLayer: true,
+      );
+    } catch (error) {
+      debugPrint('[studio] image not imported: $error');
+      if (mounted) _toast(_t('تعذّر فتح الصورة', 'Could not open the picture'));
+    }
+  }
+
+  void _applyFloating() {
+    if (_controller.commitFloating()) {
+      HapticFeedback.lightImpact();
+      _toast(_t('✓ ثُبّت', '✓ Placed'));
+    }
+    setState(() => _drag = null);
+  }
+
+  void _cancelFloating() {
+    _controller.cancelFloating();
+    setState(() => _drag = null);
+  }
+
+  void _setTint(StudioTint tint) {
+    final f = _controller.floating;
+    if (f == null) return;
+    _controller.updateFloating(f.element.copyWith(tint: tint, tintColor: _color));
+  }
+
+  void _flip({required bool horizontal}) {
+    final f = _controller.floating;
+    if (f == null) return;
+    _controller.updateFloating(f.element.copyWith(grid: studioFlipGrid(f.element.grid, horizontal: horizontal)));
+  }
+
   // ── البناء ──
 
   @override
@@ -545,27 +825,33 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
         body: SafeArea(
           child: LayoutBuilder(builder: (context, box) {
             final wide = box.maxWidth > box.maxHeight * 1.05 && box.maxWidth >= 600;
-            final board = Padding(padding: const EdgeInsets.all(8), child: Center(child: _board()));
-            final panel = _panel(context, wide: wide);
+            final board = Padding(padding: EdgeInsets.all(_fullscreen ? 2 : 8), child: Center(child: _board()));
+            final showPanel = _panelOpen && !_fullscreen;
             return Stack(children: [
               Column(children: [
                 _topBar(context),
+                _quickBar(context),
+                ListenableBuilder(listenable: _controller, builder: (context, _) => _contextBar(context)),
                 Expanded(
-                  child: wide
-                      ? Row(children: [
-                          Expanded(child: board),
-                          SizedBox(
-                            width: math.min(360, box.maxWidth * 0.38),
-                            child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(4, 4, 12, 16), child: panel),
-                          ),
-                        ])
-                      : Column(children: [
-                          Expanded(flex: 5, child: board),
-                          Expanded(
-                            flex: 4,
-                            child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: panel),
-                          ),
-                        ]),
+                  child: !showPanel
+                      ? board
+                      : wide
+                          ? Row(children: [
+                              Expanded(child: board),
+                              SizedBox(
+                                width: math.min(360, box.maxWidth * 0.38),
+                                child: SingleChildScrollView(
+                                    padding: const EdgeInsets.fromLTRB(4, 4, 12, 16), child: _panel(context, wide: wide)),
+                              ),
+                            ])
+                          : Column(children: [
+                              Expanded(flex: 5, child: board),
+                              Expanded(
+                                flex: 4,
+                                child: SingleChildScrollView(
+                                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: _panel(context, wide: wide)),
+                              ),
+                            ]),
                 ),
               ]),
               if (_message != null)
@@ -598,14 +884,16 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
             icon: const Icon(Icons.arrow_back_rounded),
           ),
           Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: Text(
-                '🎨 ${_t('استوديو الرسم', 'Drawing Studio')}',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: StudentSurface.ink(context)),
-              ),
-            ),
+            child: _fullscreen
+                ? const SizedBox.shrink()
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      '🎨 ${_t('استوديو الرسم', 'Drawing Studio')}',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: StudentSurface.ink(context)),
+                    ),
+                  ),
           ),
           ListenableBuilder(
             listenable: _controller,
@@ -613,29 +901,36 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
               IconButton(
                 key: const ValueKey('studio-undo'),
                 tooltip: _t('تراجع', 'Undo'),
-                onPressed: _controller.canUndo ? _controller.undo : null,
+                // ‏والعنصرُ عائمٌ: التراجعُ يلغي وضعه.
+                onPressed: _controller.floating != null
+                    ? _cancelFloating
+                    : _controller.canUndo
+                        ? _controller.undo
+                        : null,
                 icon: const Icon(Icons.undo_rounded),
               ),
               IconButton(
                 key: const ValueKey('studio-redo'),
                 tooltip: _t('إعادة', 'Redo'),
-                onPressed: _controller.canRedo ? _controller.redo : null,
+                onPressed: _controller.canRedo && _controller.floating == null ? _controller.redo : null,
                 icon: const Icon(Icons.redo_rounded),
               ),
             ]),
           ),
-          IconButton(
-            key: const ValueKey('studio-templates'),
-            tooltip: _t('قوالب جاهزة', 'Templates'),
-            onPressed: _openTemplates,
-            icon: const Icon(Icons.auto_awesome_mosaic_rounded),
-          ),
-          IconButton(
-            key: const ValueKey('studio-projects'),
-            tooltip: _t('لوحاتي', 'My drawings'),
-            onPressed: _openProjects,
-            icon: const Icon(Icons.folder_open_rounded),
-          ),
+          if (!_fullscreen) ...[
+            IconButton(
+              key: const ValueKey('studio-templates'),
+              tooltip: _t('قوالب جاهزة', 'Templates'),
+              onPressed: _openTemplates,
+              icon: const Icon(Icons.auto_awesome_mosaic_rounded),
+            ),
+            IconButton(
+              key: const ValueKey('studio-projects'),
+              tooltip: _t('لوحاتي', 'My drawings'),
+              onPressed: _openProjects,
+              icon: const Icon(Icons.folder_open_rounded),
+            ),
+          ],
           FilledButton.icon(
             key: const ValueKey('studio-save'),
             onPressed: _saving ? null : _save,
@@ -645,36 +940,238 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
         ]),
       );
 
+  /// الشريطُ السريع: طيُّ اللوحة، وملءُ الشاشة، واللون، وحجمُ الفرشاة وشفافيتُها.
+  Widget _quickBar(BuildContext context) {
+    final sliders = SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        trackHeight: 3,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+      ),
+      child: Row(children: [
+        Tooltip(message: _t('الحجم', 'Size'), child: const Icon(Icons.line_weight_rounded, size: 18)),
+        Expanded(
+          child: Slider(
+            key: const ValueKey('studio-quick-size'),
+            min: 1,
+            max: 80,
+            value: _size,
+            onChanged: (v) => setState(() => _size = v),
+          ),
+        ),
+        Text('${_size.round()}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
+        const SizedBox(width: 4),
+        Tooltip(message: _t('الشفافية', 'Opacity'), child: const Icon(Icons.opacity_rounded, size: 18)),
+        Expanded(
+          child: Slider(
+            key: const ValueKey('studio-quick-opacity'),
+            min: 0.05,
+            max: 1,
+            value: _opacity,
+            onChanged: (v) => setState(() => _opacity = v),
+          ),
+        ),
+        Text('${(_opacity * 100).round()}%', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
+      ]),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(children: [
+        IconButton(
+          key: const ValueKey('studio-panel-toggle'),
+          tooltip: _panelOpen ? _t('اطوِ الأدوات', 'Hide tools') : _t('أظهر الأدوات', 'Show tools'),
+          visualDensity: VisualDensity.compact,
+          onPressed: () => setState(() {
+            _panelOpen = !_panelOpen;
+            if (_panelOpen) _fullscreen = false;
+          }),
+          icon: Icon(_panelOpen && !_fullscreen ? Icons.view_sidebar_rounded : Icons.view_sidebar_outlined),
+        ),
+        IconButton(
+          key: const ValueKey('studio-fullscreen'),
+          tooltip: _fullscreen ? _t('اخرج من ملء الشاشة', 'Exit full screen') : _t('ملء الشاشة', 'Full screen'),
+          visualDensity: VisualDensity.compact,
+          onPressed: () => setState(() => _fullscreen = !_fullscreen),
+          icon: Icon(_fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded),
+        ),
+        _dot(_color, key: const ValueKey('studio-quick-color'), size: 28, onTap: _openPicker, selected: true),
+        const SizedBox(width: 4),
+        Tooltip(
+          message: _t(brushes[_brush]!.$2, brushes[_brush]!.$3),
+          child: Icon(_tool == StudioTool.brush ? brushes[_brush]!.$1 : Icons.handyman_rounded, size: 20, color: const Color(0xFF7C3AED)),
+        ),
+        Expanded(child: sliders),
+      ]),
+    );
+  }
+
+  /// شريطُ ما يُعمل الآن: تحويلُ العنصر العائم، أو ما يُفعل بالتحديد.
+  Widget _contextBar(BuildContext context) {
+    final f = _controller.floating;
+    final sel = _controller.selection;
+    if (f == null && sel == null) return const SizedBox.shrink();
+    final children = <Widget>[
+      if (f != null) ...[
+        for (final e in _transformModes.entries)
+          _chip(
+            key: ValueKey('studio-x-mode-${e.key.name}'),
+            icon: e.value.$1,
+            label: _t(e.value.$2, e.value.$3),
+            selected: _xMode == e.key,
+            onTap: () => setState(() => _xMode = e.key),
+          ),
+        _chip(
+          key: const ValueKey('studio-x-flip-h'),
+          icon: Icons.swap_horiz_rounded,
+          label: _t('اقلب', 'Flip'),
+          selected: false,
+          onTap: () => _flip(horizontal: true),
+        ),
+        _chip(
+          key: const ValueKey('studio-x-flip-v'),
+          icon: Icons.swap_vert_rounded,
+          label: _t('اقلب رأسياً', 'Flip V'),
+          selected: false,
+          onTap: () => _flip(horizontal: false),
+        ),
+        _chip(
+          key: const ValueKey('studio-x-tint-none'),
+          icon: Icons.palette_outlined,
+          label: _t('ألوانه', 'Original'),
+          selected: f.element.tint == StudioTint.none,
+          onTap: () => _setTint(StudioTint.none),
+        ),
+        _chip(
+          key: const ValueKey('studio-x-tint-solid'),
+          icon: Icons.format_color_fill_rounded,
+          label: _t('صبغ باللون', 'Tint'),
+          selected: f.element.tint == StudioTint.solid,
+          onTap: () => _setTint(StudioTint.solid),
+        ),
+        _chip(
+          key: const ValueKey('studio-x-tint-colorize'),
+          icon: Icons.invert_colors_rounded,
+          label: _t('تلوين بظلاله', 'Colorize'),
+          selected: f.element.tint == StudioTint.colorize,
+          onTap: () => _setTint(StudioTint.colorize),
+        ),
+      ] else ...[
+        _chip(
+          key: const ValueKey('studio-sel-transform'),
+          icon: Icons.transform_rounded,
+          label: _t('حرّك وحوّل', 'Transform'),
+          selected: false,
+          onTap: () async {
+            if (!await _controller.liftSelection()) {
+              _toast(_t('لا شيء يُرفع من هذه الطبقة', 'Nothing to lift on this layer'));
+            } else {
+              setState(() => _xMode = StudioTransformMode.free);
+            }
+          },
+        ),
+        _chip(
+          key: const ValueKey('studio-sel-copy'),
+          icon: Icons.copy_rounded,
+          label: _t('انسخ', 'Copy'),
+          selected: false,
+          onTap: () async {
+            if (await _controller.liftSelection(cut: false)) setState(() => _xMode = StudioTransformMode.free);
+          },
+        ),
+        _chip(
+          key: const ValueKey('studio-sel-clear'),
+          icon: Icons.delete_sweep_rounded,
+          label: _t('امسح ما فيه', 'Erase inside'),
+          selected: false,
+          onTap: () {
+            if (_controller.clearSelection()) _controller.setSelection(null);
+          },
+        ),
+      ],
+    ];
+    // ‏التأكيدُ والإلغاءُ ثابتان في آخر الشريط، لا يذهبان مع التمرير.
+    final ends = <Widget>[
+      if (f != null) ...[
+        IconButton.filledTonal(
+          key: const ValueKey('studio-x-cancel'),
+          tooltip: _t('إلغاء', 'Cancel'),
+          onPressed: _cancelFloating,
+          icon: const Icon(Icons.close_rounded),
+        ),
+        FilledButton.icon(
+          key: const ValueKey('studio-x-apply'),
+          onPressed: _applyFloating,
+          icon: const Icon(Icons.check_rounded, size: 18),
+          label: Text(_t('تأكيد', 'Apply')),
+        ),
+      ] else
+        IconButton.filledTonal(
+          key: const ValueKey('studio-sel-cancel'),
+          tooltip: _t('ألغِ التحديد', 'Deselect'),
+          onPressed: () => _controller.setSelection(null),
+          icon: const Icon(Icons.deselect_rounded),
+        ),
+    ];
+    return Container(
+      key: const ValueKey('studio-context-bar'),
+      margin: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F3FF),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFC4B5FD)),
+      ),
+      child: Row(children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final child in children) Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: child),
+            ]),
+          ),
+        ),
+        for (final child in ends) Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: child),
+      ]),
+    );
+  }
+
+  bool get _viewMoved => (_zoom - 1).abs() > 0.01 || _rot != 0 || _pan.distance > 0.5;
+
+  Matrix4 get _viewMatrix => Matrix4.identity()
+    ..translateByDouble(_pan.dx, _pan.dy, 0, 1)
+    ..rotateZ(_rot)
+    ..scaleByDouble(_zoom, _zoom, 1, 1);
+
   Widget _board() => LayoutBuilder(builder: (context, box) {
         final side = math.max(1.0, math.min(box.maxWidth, box.maxHeight));
+        _side = side;
         return SizedBox.square(
           dimension: side,
           child: Container(
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: _viewMoved ? const Color(0xFFE5E7EB) : Colors.white,
               borderRadius: BorderRadius.circular(18),
               border: Border.all(color: const Color(0xFFC4B5FD), width: 3),
               boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 16, offset: Offset(0, 6))],
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(15),
-              child: StatefulBuilder(builder: (context, _) {
-                return Listener(
-                  key: const ValueKey('studio-board'),
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: (e) => _down(e, side),
-                  onPointerMove: (e) => _move(e, side),
-                  onPointerUp: (e) => _up(e, side),
-                  onPointerCancel: (e) => _up(e, side),
-                  child: Stack(children: [
-                    Positioned.fill(
-                      child: ClipRect(
-                        child: Transform.translate(
-                          offset: _pan,
-                          child: Transform.scale(
-                            scale: _zoom,
-                            alignment: Alignment.topLeft,
-                            child: RepaintBoundary(
+              child: Listener(
+                key: const ValueKey('studio-board'),
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (e) => _down(e, side),
+                onPointerMove: (e) => _move(e, side),
+                onPointerUp: (e) => _up(e, side),
+                onPointerCancel: (e) => _up(e, side),
+                child: Stack(children: [
+                  Positioned.fill(
+                    child: ClipRect(
+                      child: Transform(
+                        transform: _viewMatrix,
+                        child: SizedBox.square(
+                          dimension: side,
+                          child: Stack(children: [
+                            RepaintBoundary(
                               child: CustomPaint(
                                 isComplex: true,
                                 willChange: true,
@@ -682,35 +1179,44 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
                                 painter: StudioPainter(_controller),
                               ),
                             ),
-                          ),
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: CustomPaint(
+                                  key: const ValueKey('studio-overlay'),
+                                  painter: _OverlayPainter(
+                                    controller: _controller,
+                                    symmetry: _symmetry,
+                                    circle: _circle,
+                                    draft: List.of(_selDraft),
+                                    draftRect: _selectShape == StudioSelectShape.rect,
+                                    mode: _xMode,
+                                    docPerPx: studioSize / (side * _zoom),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ]),
                         ),
                       ),
                     ),
-                    // ‏مسطرةُ التماثل: خطٌّ متقطّعٌ في منتصف اللوحة.
-                    if (_mirror)
-                      Positioned(
-                        left: _pan.dx + side * _zoom / 2 - 1,
-                        top: 0,
-                        bottom: 0,
-                        child: IgnorePointer(child: Container(width: 2, color: const Color(0x887C3AED))),
+                  ),
+                  if (_viewMoved)
+                    PositionedDirectional(
+                      top: 8,
+                      end: 8,
+                      child: FilledButton.tonalIcon(
+                        key: const ValueKey('studio-reset-view'),
+                        onPressed: () => setState(() {
+                          _zoom = 1;
+                          _pan = Offset.zero;
+                          _rot = 0;
+                        }),
+                        icon: const Icon(Icons.fit_screen_rounded, size: 18),
+                        label: Text(_rot != 0 ? '${(_zoom * 100).round()}% · ${(_rot * 180 / math.pi).round()}°' : '${(_zoom * 100).round()}%'),
                       ),
-                    if (_zoom > 1.01)
-                      PositionedDirectional(
-                        top: 8,
-                        end: 8,
-                        child: FilledButton.tonalIcon(
-                          key: const ValueKey('studio-reset-view'),
-                          onPressed: () => setState(() {
-                            _zoom = 1;
-                            _pan = Offset.zero;
-                          }),
-                          icon: const Icon(Icons.fit_screen_rounded, size: 18),
-                          label: Text('${(_zoom * 100).round()}%'),
-                        ),
-                      ),
-                  ]),
-                );
-              }),
+                    ),
+                ]),
+              ),
             ),
           ),
         );
@@ -719,12 +1225,40 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
   /// الضغطةُ المطوّلة دون حركة: قطّارةٌ في أيّ أداة.
   static const holdToPick = Duration(milliseconds: 550);
 
-  Offset _toDoc(Offset local, double side) => (local - _pan) / _zoom / side * studioSize;
+  static Offset _rotated(Offset p, double a) {
+    if (a == 0) return p;
+    final c = math.cos(a), s = math.sin(a);
+    return Offset(p.dx * c - p.dy * s, p.dx * s + p.dy * c);
+  }
 
-  /// المسافةُ بين أوّل إصبعين ومنتصفُهما.
-  (double, Offset) _pinch() {
+  /// موضعٌ على اللوحة (بنقاط الشاشة قبل التكبير والتدوير) من موضع اللمسة.
+  Offset _unview(Offset local) => _rotated(local - _pan, -_rot) / _zoom;
+
+  Offset _toDoc(Offset local, double side) => _unview(local) / side * studioSize;
+
+  /// المسافةُ بين أوّل إصبعين، ومنتصفُهما، واتجاهُ ما بينهما.
+  (double, Offset, double) _pinch() {
     final ps = _points.values.take(2).toList();
-    return ((ps[0] - ps[1]).distance, (ps[0] + ps[1]) / 2);
+    return ((ps[0] - ps[1]).distance, (ps[0] + ps[1]) / 2, (ps[1] - ps[0]).direction);
+  }
+
+  void _startPinch(double side) {
+    final (dist, focal, angle) = _pinch();
+    _pinchDist = math.max(1, dist);
+    _pinchFocal = focal;
+    _pinchZoom = _zoom;
+    _pinchRot = _rot;
+    _pinchAngle = angle;
+    _pinchAnchor = _unview(focal);
+    final f = _controller.floating;
+    _pinchGrid = f?.element.grid;
+    _pinchDocFocal = _toDoc(focal, side);
+  }
+
+  static double _wrapAngle(double a) {
+    var r = a % (2 * math.pi);
+    if (r > math.pi) r -= 2 * math.pi;
+    return r;
   }
 
   void _down(PointerDownEvent e, double side) {
@@ -732,34 +1266,43 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
     _points[e.pointer] = e.localPosition;
     if (_touches.length > 1) {
       // ‏إصبعٌ ثانٍ: ليس رسماً بل إيماءة — يُلغى الخطُّ الذي بدأه الأوّل،
-      // ‏وتبدأ القرصةُ للتكبير والسحبُ للتحريك.
+      // ‏وتبدأ القرصةُ للتكبير والتدوير والسحبُ للتحريك (أو لتحويل العنصر العائم).
       _holdTimer?.cancel();
       if (_maxTouches == 1) {
         _controller.cancel();
+        _drag = null;
+        _dragGrid = null;
+        if (_selDraft.isNotEmpty) setState(_selDraft.clear);
         _multiClock
           ..reset()
           ..start();
         _multiMoved = false;
       }
-      if (_points.length >= 2) {
-        final (dist, focal) = _pinch();
-        _pinchDist = math.max(1, dist);
-        _pinchFocal = focal;
-        _pinchZoom = _zoom;
-        _pinchPan = _pan;
-      }
+      if (_points.length >= 2) _startPinch(side);
       _maxTouches = math.max(_maxTouches, _touches.length);
       return;
     }
     _maxTouches = 1;
     _held = false;
     _pointer = e.pointer;
+    final doc = _toDoc(e.localPosition, side);
+    final f = _controller.floating;
+    if (f != null) {
+      _beginDrag(f.element, doc, side);
+      return;
+    }
+    if (_tool == StudioTool.select) {
+      setState(() => _selDraft
+        ..clear()
+        ..add(doc));
+      return;
+    }
     if (_tool == StudioTool.eyedropper || _tool == StudioTool.fill) return;
     if (_controller.activeLocked) {
       _toast(_t('🔒 هذه الطبقة مقفلة — افتح القفل لترسم عليها', '🔒 This layer is locked — unlock it to draw'));
       return;
     }
-    _controller.begin(_toDoc(e.localPosition, side), _pen);
+    _controller.begin(doc, _pen);
     _holdAt = e.localPosition;
     _holdTimer?.cancel();
     _holdTimer = Timer(holdToPick, () {
@@ -776,27 +1319,66 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
     if (_points.containsKey(e.pointer)) _points[e.pointer] = e.localPosition;
     if (_maxTouches > 1) {
       if (_points.length < 2) return;
-      final (dist, focal) = _pinch();
-      if ((dist - _pinchDist).abs() > 12 || (focal - _pinchFocal).distance > 12) _multiMoved = true;
+      final (dist, focal, angle) = _pinch();
+      if ((dist - _pinchDist).abs() > 12 || (focal - _pinchFocal).distance > 12 || _wrapAngle(angle - _pinchAngle).abs() > 0.12) {
+        _multiMoved = true;
+      }
       if (!_multiMoved) return;
-      final zoom = (_pinchZoom * dist / _pinchDist).clamp(1.0, 8.0);
+      final f = _controller.floating;
+      final grid = _pinchGrid;
+      if (f != null && grid != null) {
+        // ‏العنصرُ العائم يتبع الإصبعين: يُكبَّر ويُدار ويُسحب.
+        final docFocal = _toDoc(focal, side);
+        _controller.updateFloating(f.element.copyWith(
+          grid: studioTransformGrid(grid,
+              pivot: _pinchDocFocal,
+              scale: (dist / _pinchDist).clamp(0.05, 20.0),
+              angle: _wrapAngle(angle - _pinchAngle),
+              shift: docFocal - _pinchDocFocal),
+        ));
+        return;
+      }
+      final zoom = (_pinchZoom * dist / _pinchDist).clamp(0.5, 8.0);
+      var rot = _wrapAngle(_pinchRot + _wrapAngle(angle - _pinchAngle));
+      // ‏قريباً من الاستقامة: تستقيم اللوحة.
+      if (rot.abs() < 0.08) rot = 0;
       // ‏النقطةُ التي تحت الأصابع تبقى تحتها.
-      var pan = focal - (_pinchFocal - _pinchPan) * (zoom / _pinchZoom);
-      final min = side - side * zoom;
-      pan = Offset(pan.dx.clamp(min, 0.0), pan.dy.clamp(min, 0.0));
+      final pan = focal - _rotated(_pinchAnchor * zoom, rot);
       setState(() {
         _zoom = zoom;
+        _rot = rot;
         _pan = pan;
       });
       return;
     }
-    if (e.pointer != _pointer || _tool == StudioTool.eyedropper || _tool == StudioTool.fill || _held) return;
+    if (e.pointer != _pointer || _held) return;
+    final doc = _toDoc(e.localPosition, side);
+    if (_controller.floating != null) {
+      _dragTo(doc);
+      return;
+    }
+    if (_tool == StudioTool.select) {
+      if (_selDraft.isEmpty) return;
+      setState(() {
+        if (_selectShape == StudioSelectShape.rect) {
+          if (_selDraft.length < 2) {
+            _selDraft.add(doc);
+          } else {
+            _selDraft[1] = doc;
+          }
+        } else if ((_selDraft.last - doc).distance > 3) {
+          _selDraft.add(doc);
+        }
+      });
+      return;
+    }
+    if (_tool == StudioTool.eyedropper || _tool == StudioTool.fill) return;
     final hold = _holdAt;
     if (hold != null && (e.localPosition - hold).distance > 8) {
       _holdTimer?.cancel();
       _holdAt = null;
     }
-    _controller.move(_toDoc(e.localPosition, side));
+    _controller.move(doc);
   }
 
   void _up(PointerEvent e, double side) {
@@ -805,7 +1387,7 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
     if (_maxTouches > 1) {
       if (_touches.isEmpty) {
         final quick = _multiClock.elapsed < const Duration(milliseconds: 450);
-        if (quick && !_multiMoved && e is PointerUpEvent) {
+        if (quick && !_multiMoved && e is PointerUpEvent && _controller.floating == null) {
           if (_maxTouches == 2 && _controller.canUndo) {
             _controller.undo();
             _toast(_t('↩️ تراجع', '↩️ Undo'));
@@ -816,13 +1398,10 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
         }
         _maxTouches = 0;
         _pointer = null;
+        _pinchGrid = null;
         _multiClock.stop();
       } else if (_points.length >= 2) {
-        final (dist, focal) = _pinch();
-        _pinchDist = math.max(1, dist);
-        _pinchFocal = focal;
-        _pinchZoom = _zoom;
-        _pinchPan = _pan;
+        _startPinch(side);
       }
       return;
     }
@@ -835,12 +1414,23 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
       _held = false;
       return;
     }
+    if (_controller.floating != null) {
+      setState(() {
+        _drag = null;
+        _dragGrid = null;
+      });
+      return;
+    }
+    if (_tool == StudioTool.select) {
+      _finishSelection();
+      return;
+    }
     if (_tool == StudioTool.eyedropper) {
       if (e is PointerUpEvent) unawaited(_sample(_toDoc(e.localPosition, side)));
       return;
     }
     if (_tool == StudioTool.fill) {
-      if (e is PointerUpEvent) _fill(_toDoc(e.localPosition, side));
+      if (e is PointerUpEvent) unawaited(_fill(_toDoc(e.localPosition, side)));
       return;
     }
     if (e is! PointerUpEvent) {
@@ -849,8 +1439,97 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
     }
     final drew = _controller.liveOp != null;
     _controller.end();
-    if (drew && _brush != StudioBrush.eraser) _remember(_color);
+    if (drew && !_brush.isEraser) _remember(_color);
   }
+
+  void _finishSelection() {
+    final draft = List.of(_selDraft);
+    setState(_selDraft.clear);
+    List<Offset>? polygon;
+    if (_selectShape == StudioSelectShape.rect && draft.length >= 2) {
+      final r = Rect.fromPoints(draft[0], draft[1]);
+      if (r.width > 4 && r.height > 4) polygon = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft];
+    } else if (_selectShape == StudioSelectShape.lasso && draft.length >= 3) {
+      final b = (Path()..addPolygon(draft, true)).getBounds();
+      if (b.width > 4 && b.height > 4) polygon = draft;
+    }
+    _controller.setSelection(polygon);
+  }
+
+  // ── مقابضُ التحويل ──
+
+  void _beginDrag(StudioElement element, Offset doc, double side) {
+    final handles = _studioHandles(element, _xMode, studioSize / (side * _zoom));
+    final reach = 22 * studioSize / (side * _zoom);
+    _Handle? hit;
+    var best = reach;
+    for (final h in handles) {
+      final d = (h.pos - doc).distance;
+      if (d <= best) {
+        best = d;
+        hit = h;
+      }
+    }
+    _drag = hit ?? const _Handle(_HandleKind.move, 0, Offset.zero);
+    _dragGrid = element.grid;
+    _dragFrom = doc;
+  }
+
+  void _dragTo(Offset doc) {
+    final f = _controller.floating;
+    final handle = _drag;
+    final g0 = _dragGrid;
+    if (f == null || handle == null || g0 == null) return;
+    final d = doc - _dragFrom;
+    const n = studioMeshSide - 1;
+    List<Offset> grid;
+    switch (handle.kind) {
+      case _HandleKind.move:
+        grid = studioTransformGrid(g0, shift: d);
+      case _HandleKind.rotate:
+        final c = _centerOf(g0);
+        grid = studioTransformGrid(g0, pivot: c, angle: _wrapAngle((doc - c).direction - (_dragFrom - c).direction));
+      case _HandleKind.corner:
+        if (_xMode == StudioTransformMode.perspective) {
+          final corners = [g0[0], g0[n], g0[studioMeshSide * studioMeshSide - 1], g0[n * studioMeshSide]];
+          corners[handle.index] += d;
+          grid = studioPerspectiveGrid(corners);
+        } else {
+          // ‏الركنُ في الوضع الحرّ: تكبيرٌ وتدويرٌ معاً حول المركز.
+          final c = _centerOf(g0);
+          final from = _dragFrom - c, to = doc - c;
+          final scale = from.distance < 1 ? 1.0 : (to.distance / from.distance).clamp(0.05, 20.0);
+          grid = studioTransformGrid(g0, pivot: c, scale: scale, angle: _wrapAngle(to.direction - from.direction));
+        }
+      case _HandleKind.edge:
+        // ‏الإمالة: الضلعُ يتحرّك كما يتحرّك الإصبع. والوضعُ الحرّ: مطٌّ على محوره وحده.
+        var shift = d;
+        if (_xMode != StudioTransformMode.skew) {
+          final a = handle.index.isEven ? meshPoint(g0, 0.5, 1) - meshPoint(g0, 0.5, 0) : meshPoint(g0, 1, 0.5) - meshPoint(g0, 0, 0.5);
+          final axis = a.distance < 0.001 ? const Offset(1, 0) : a / a.distance;
+          shift = axis * (d.dx * axis.dx + d.dy * axis.dy);
+        }
+        grid = List.unmodifiable([
+          for (var r = 0; r < studioMeshSide; r++)
+            for (var c = 0; c < studioMeshSide; c++)
+              g0[r * studioMeshSide + c] +
+                  shift *
+                      switch (handle.index) {
+                        0 => 1 - r / n,
+                        1 => c / n,
+                        2 => r / n,
+                        _ => 1 - c / n,
+                      },
+        ]);
+      case _HandleKind.mesh:
+        grid = List.of(g0);
+        grid[handle.index] += d;
+        grid = List.unmodifiable(grid);
+    }
+    _controller.updateFloating(f.element.copyWith(grid: grid));
+  }
+
+  static Offset _centerOf(List<Offset> grid) => grid.reduce((a, b) => a + b) / grid.length.toDouble();
 
   void _remember(Color c) {
     if (_recent.isNotEmpty && _recent.first == c) return;
@@ -862,14 +1541,31 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
     });
   }
 
-  Widget _section(BuildContext context, String title, Widget child) => Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: StudentSurface.mutedInk(context))),
+  /// قسمٌ في اللوحة الجانبية، يُطوى بلمسة عنوانه.
+  Widget _section(BuildContext context, String title, Widget child, {String? id}) {
+    final key = id ?? title;
+    final collapsed = _collapsed.contains(key);
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(
+          key: ValueKey('studio-section-$key'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() => collapsed ? _collapsed.remove(key) : _collapsed.add(key)),
+          child: Row(children: [
+            Expanded(
+              child: Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: StudentSurface.mutedInk(context))),
+            ),
+            Icon(collapsed ? Icons.expand_more_rounded : Icons.expand_less_rounded, size: 18, color: StudentSurface.mutedInk(context)),
+          ]),
+        ),
+        if (!collapsed) ...[
           const SizedBox(height: 6),
           child,
-        ]),
-      );
+        ],
+      ]),
+    );
+  }
 
   Widget _chip({required Key key, required IconData icon, required String label, required bool selected, required VoidCallback onTap}) =>
       GestureDetector(
@@ -919,6 +1615,7 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
           _section(
             context,
             _t('الفرش', 'Brushes'),
+            id: 'brushes',
             Wrap(spacing: 6, runSpacing: 6, children: [
               for (final e in brushes.entries)
                 _chip(
@@ -936,6 +1633,7 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
           _section(
             context,
             _t('أدوات', 'Tools'),
+            id: 'tools',
             Wrap(spacing: 6, runSpacing: 6, children: [
               _chip(
                 key: const ValueKey('studio-tool-fill'),
@@ -966,25 +1664,134 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
                 onTap: () => setState(() => _tool = StudioTool.eyedropper),
               ),
               _chip(
+                key: const ValueKey('studio-tool-select'),
+                icon: Icons.highlight_alt_rounded,
+                label: _t('تحديد', 'Select'),
+                selected: _tool == StudioTool.select,
+                onTap: () => setState(() => _tool = StudioTool.select),
+              ),
+              _chip(
+                key: const ValueKey('studio-tool-stickers'),
+                icon: Icons.emoji_symbols_rounded,
+                label: _t('ملصقات', 'Stickers'),
+                selected: false,
+                onTap: _openStickers,
+              ),
+              _chip(
+                key: const ValueKey('studio-tool-text'),
+                icon: Icons.text_fields_rounded,
+                label: _t('نصّ', 'Text'),
+                selected: false,
+                onTap: _addText,
+              ),
+              _chip(
+                key: const ValueKey('studio-tool-import'),
+                icon: Icons.add_photo_alternate_rounded,
+                label: _t('صورة', 'Picture'),
+                selected: false,
+                onTap: _importImage,
+              ),
+              _chip(
                 key: const ValueKey('studio-ruler'),
                 icon: Icons.straighten_rounded,
                 label: _t('مسطرة', 'Ruler'),
                 selected: _ruler,
-                onTap: () => setState(() => _ruler = !_ruler),
+                onTap: () => setState(() {
+                  _ruler = !_ruler;
+                  if (_ruler) _circle = false;
+                }),
+              ),
+              _chip(
+                key: const ValueKey('studio-circle-ruler'),
+                icon: Icons.radio_button_unchecked_rounded,
+                label: _t('مسطرة دائرية', 'Circle ruler'),
+                selected: _circle,
+                onTap: () => setState(() {
+                  _circle = !_circle;
+                  if (_circle) _ruler = false;
+                }),
               ),
               _chip(
                 key: const ValueKey('studio-mirror'),
                 icon: Icons.flip_rounded,
                 label: _t('تماثل', 'Symmetry'),
-                selected: _mirror,
-                onTap: () => setState(() => _mirror = !_mirror),
+                selected: _symmetry != StudioSymmetry.none,
+                onTap: () => setState(() => _symmetry = _symmetry == StudioSymmetry.none ? StudioSymmetry.vertical : StudioSymmetry.none),
               ),
             ]),
           ),
+          if (_symmetry != StudioSymmetry.none)
+            _section(
+              context,
+              _t('نوع التناظر', 'Symmetry'),
+              id: 'symmetry',
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final e in _symmetries.entries)
+                  _chip(
+                    key: ValueKey('studio-symmetry-${e.key.name}'),
+                    icon: e.value.$1,
+                    label: _t(e.value.$2, e.value.$3),
+                    selected: _symmetry == e.key,
+                    onTap: () => setState(() => _symmetry = e.key),
+                  ),
+              ]),
+            ),
+          if (_tool == StudioTool.select)
+            _section(
+              context,
+              _t('ارسم حول ما تريد تحريكه أو تحويله', 'Draw around what you want to move or transform'),
+              id: 'select',
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                _chip(
+                  key: const ValueKey('studio-select-rect'),
+                  icon: Icons.crop_square_rounded,
+                  label: _t('مستطيل', 'Rectangle'),
+                  selected: _selectShape == StudioSelectShape.rect,
+                  onTap: () => setState(() => _selectShape = StudioSelectShape.rect),
+                ),
+                _chip(
+                  key: const ValueKey('studio-select-lasso'),
+                  icon: Icons.gesture_rounded,
+                  label: _t('حرّ (لاسو)', 'Lasso'),
+                  selected: _selectShape == StudioSelectShape.lasso,
+                  onTap: () => setState(() => _selectShape = StudioSelectShape.lasso),
+                ),
+              ]),
+            ),
+          if (_tool == StudioTool.fill)
+            _section(
+              context,
+              _controller.templateId != null
+                  ? _t('الدلو يلوّن أجزاء القالب', 'The bucket fills the template parts')
+                  : _t('الدلو الذكي', 'Smart fill'),
+              id: 'fill',
+              _controller.templateId != null
+                  ? const SizedBox.shrink()
+                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Text('${_t('الحساسية', 'Tolerance')}: ${(_tolerance * 100).round()}%',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                      Slider(
+                        key: const ValueKey('studio-fill-tolerance'),
+                        value: _tolerance,
+                        onChanged: (v) => setState(() => _tolerance = v),
+                      ),
+                      Text('${_t('التمدّد', 'Expand')}: $_expand',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                      Slider(
+                        key: const ValueKey('studio-fill-expand'),
+                        min: 0,
+                        max: 4,
+                        divisions: 4,
+                        value: _expand.toDouble(),
+                        onChanged: (v) => setState(() => _expand = v.round()),
+                      ),
+                    ]),
+            ),
           if (_tool == StudioTool.shape)
             _section(
               context,
               _t('الشكل', 'Shape'),
+              id: 'shape',
               Wrap(spacing: 6, runSpacing: 6, children: [
                 for (final e in shapes.entries)
                   _chip(
@@ -1007,6 +1814,7 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
             _section(
               context,
               _t('اسحب على اللوحة: من اللون الأوّل إلى الثاني', 'Drag across the canvas: first colour to second'),
+              id: 'gradient',
               Wrap(spacing: 6, runSpacing: 6, children: [
                 _chip(
                   key: const ValueKey('studio-gradient-linear'),
@@ -1034,6 +1842,7 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
           _section(
             context,
             '${_t('الحجم', 'Size')}: ${_size.round()}',
+            id: 'size',
             Slider(
               key: const ValueKey('studio-size'),
               min: 1,
@@ -1045,6 +1854,7 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
           _section(
             context,
             '${_t('الشفافية', 'Opacity')}: ${(_opacity * 100).round()}%',
+            id: 'opacity',
             Slider(
               key: const ValueKey('studio-opacity'),
               min: 0.05,
@@ -1056,6 +1866,7 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
           _section(
             context,
             '${_t('مثبّت الخطّ', 'Stabilizer')}: ${(_stabilizer * 10).round()}',
+            id: 'stabilizer',
             Slider(
               key: const ValueKey('studio-stabilizer'),
               min: 0,
@@ -1068,6 +1879,7 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
           _section(
             context,
             _t('الألوان', 'Colours'),
+            id: 'colours',
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
                 // ‏اللونان: الأوّلُ للرسم، والثاني للتدرّج — لمسةٌ تبادلهما.
@@ -1110,8 +1922,8 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
               ],
               const SizedBox(height: 4),
               Text(
-                _t('💡 اضغط مطوّلاً على الرسمة لأخذ لونها · إصبعان للتراجع · ثلاثة للإعادة',
-                    '💡 Hold on the drawing to pick its colour · two-finger tap undo · three-finger redo'),
+                _t('💡 اضغط مطوّلاً على الرسمة لأخذ لونها · إصبعان للتراجع · ثلاثة للإعادة · قرصٌ بإصبعين للتكبير والتدوير',
+                    '💡 Hold on the drawing to pick its colour · two-finger tap undo · three-finger redo · pinch to zoom and rotate'),
                 key: const ValueKey('studio-gesture-hint'),
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: StudentSurface.mutedInk(context)),
               ),
@@ -1131,7 +1943,7 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
               ]),
             ]),
           ),
-          _section(context, _t('الطبقات', 'Layers'), _layersPanel(context)),
+          _section(context, _t('الطبقات', 'Layers'), id: 'layers', _layersPanel(context)),
         ]),
       );
 
@@ -1148,24 +1960,31 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
         listenable: _controller,
         builder: (context, _) {
           final layers = _controller.layers;
+          final n = layers.length;
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Wrap(spacing: 4, runSpacing: 4, children: [
               IconButton.filledTonal(
                 key: const ValueKey('studio-layer-add'),
                 tooltip: _t('طبقة جديدة', 'New layer'),
-                onPressed: layers.length >= StudioController.maxLayers ? null : () => _controller.addLayer(),
+                onPressed: n >= StudioController.maxLayers ? null : () => _controller.addLayer(),
                 icon: const Icon(Icons.add_rounded),
               ),
               IconButton.filledTonal(
                 key: const ValueKey('studio-layer-duplicate'),
                 tooltip: _t('نسخ الطبقة', 'Duplicate layer'),
-                onPressed: layers.length >= StudioController.maxLayers ? null : _controller.duplicateLayer,
+                onPressed: n >= StudioController.maxLayers ? null : _controller.duplicateLayer,
                 icon: const Icon(Icons.copy_rounded),
+              ),
+              IconButton.filledTonal(
+                key: const ValueKey('studio-layer-import'),
+                tooltip: _t('صورة من الجهاز في طبقة', 'Picture from the device'),
+                onPressed: n >= StudioController.maxLayers ? null : _importImage,
+                icon: const Icon(Icons.add_photo_alternate_rounded),
               ),
               IconButton.filledTonal(
                 key: const ValueKey('studio-layer-up'),
                 tooltip: _t('ارفع الطبقة', 'Move layer up'),
-                onPressed: _controller.active < layers.length - 1 ? () => _controller.moveLayer(1) : null,
+                onPressed: _controller.active < n - 1 ? () => _controller.moveLayer(1) : null,
                 icon: const Icon(Icons.arrow_upward_rounded),
               ),
               IconButton.filledTonal(
@@ -1186,7 +2005,8 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
                 onPressed: _controller.active > 0
                     ? () {
                         if (!_controller.mergeDown()) {
-                          _toast(_t('اجعل الطبقة عاديّة وبشفافية كاملة لتُدمج', 'Set the layer to Normal at 100% to merge'));
+                          _toast(_t('اجعل الطبقة عاديّة وبشفافية كاملة وبلا قصّ لتُدمج',
+                              'Set the layer to Normal at 100% without clipping to merge'));
                         }
                       }
                     : null,
@@ -1200,88 +2020,433 @@ class DrawingStudioScreenState extends State<DrawingStudioScreen> {
               ),
             ]),
             const SizedBox(height: 6),
-            // ‏الأعلى أوّلاً، كما في برامج الرسم.
-            for (var i = layers.length - 1; i >= 0; i--)
-              Container(
-                key: ValueKey('studio-layer-$i'),
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.fromLTRB(4, 2, 8, 2),
-                decoration: BoxDecoration(
-                  color: i == _controller.active ? const Color(0xFFEDE9FE) : StudentSurface.card(context),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: i == _controller.active ? const Color(0xFF7C3AED) : StudentSurface.outline(context),
-                    width: i == _controller.active ? 2 : 1,
-                  ),
-                ),
-                child: Row(children: [
-                  IconButton(
-                    key: ValueKey('studio-layer-visible-$i'),
-                    onPressed: () => _controller.toggleVisible(i),
-                    icon: Icon(layers[i].visible ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: 20),
-                  ),
-                  IconButton(
-                    key: ValueKey('studio-layer-lock-$i'),
-                    tooltip: _t('قفل الطبقة', 'Lock layer'),
-                    onPressed: () => _controller.toggleLocked(i),
-                    icon: Icon(layers[i].locked ? Icons.lock_rounded : Icons.lock_open_rounded, size: 18,
-                        color: layers[i].locked ? const Color(0xFFB91C1C) : null),
-                  ),
-                  GestureDetector(
-                    key: ValueKey('studio-layer-select-$i'),
-                    onTap: () => _controller.selectLayer(i),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      clipBehavior: Clip.antiAlias,
-                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0x33000000))),
-                      child: CustomPaint(painter: _LayerThumb(layers[i])),
+            // ‏الأعلى أوّلاً، كما في برامج الرسم — وتُرتَّب بسحب المقبض.
+            ReorderableListView.builder(
+              key: const ValueKey('studio-layers-list'),
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              itemCount: n,
+              onReorderItem: (oldIndex, newIndex) => _controller.reorderLayer(n - 1 - oldIndex, n - 1 - newIndex),
+              itemBuilder: (context, d) {
+                final i = n - 1 - d;
+                final layer = layers[i];
+                final selected = i == _controller.active;
+                return Padding(
+                  key: ValueKey('studio-layer-item-${layer.id}'),
+                  padding: EdgeInsetsDirectional.only(bottom: 6, start: layer.clip ? 18 : 0),
+                  child: Container(
+                    key: ValueKey('studio-layer-$i'),
+                    padding: const EdgeInsets.fromLTRB(2, 2, 6, 2),
+                    decoration: BoxDecoration(
+                      color: selected ? const Color(0xFFEDE9FE) : StudentSurface.card(context),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: selected ? const Color(0xFF7C3AED) : StudentSurface.outline(context),
+                        width: selected ? 2 : 1,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => _controller.selectLayer(i),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                        Row(children: [
-                          Expanded(
-                            child: Text('${_t('طبقة', 'Layer')} ${layers[i].name} · ${(layers[i].opacity * 100).round()}%',
-                                maxLines: 1,
-                                overflow: TextOverflow.fade,
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: StudentSurface.ink(context))),
-                          ),
-                          DropdownButton<StudioBlend>(
-                            key: ValueKey('studio-layer-blend-$i'),
-                            value: layers[i].blend,
-                            isDense: true,
-                            underline: const SizedBox.shrink(),
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: StudentSurface.ink(context)),
-                            items: [
-                              for (final b in StudioBlend.values)
-                                DropdownMenuItem(value: b, child: Text(_blendNames[b]!.$1 == '' ? b.name : _t(_blendNames[b]!.$1, _blendNames[b]!.$2))),
-                            ],
-                            onChanged: (b) {
-                              if (b != null) _controller.setBlend(i, b);
-                            },
-                          ),
-                        ]),
-                        SizedBox(
-                          height: 28,
-                          child: Slider(
-                            key: ValueKey('studio-layer-opacity-$i'),
-                            value: layers[i].opacity,
-                            onChangeStart: (_) => _controller.beginOpacityChange(),
-                            onChanged: (v) => _controller.setOpacity(i, v),
-                          ),
+                    child: Row(children: [
+                      ReorderableDragStartListener(
+                        index: d,
+                        child: Padding(
+                          key: ValueKey('studio-layer-drag-$i'),
+                          padding: const EdgeInsets.all(4),
+                          child: const Icon(Icons.drag_indicator_rounded, size: 20),
+                        ),
+                      ),
+                      Column(mainAxisSize: MainAxisSize.min, children: [
+                        _tinyToggle(
+                          key: ValueKey('studio-layer-visible-$i'),
+                          icon: layer.visible ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+                          tooltip: _t('إظهار/إخفاء', 'Show/hide'),
+                          onTap: () => _controller.toggleVisible(i),
+                        ),
+                        _tinyToggle(
+                          key: ValueKey('studio-layer-lock-$i'),
+                          icon: layer.locked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                          tooltip: _t('قفل الطبقة', 'Lock layer'),
+                          color: layer.locked ? const Color(0xFFB91C1C) : null,
+                          onTap: () => _controller.toggleLocked(i),
                         ),
                       ]),
-                    ),
+                      GestureDetector(
+                        key: ValueKey('studio-layer-select-$i'),
+                        onTap: () => _controller.selectLayer(i),
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0x33000000))),
+                          child: CustomPaint(painter: _LayerThumb(layer)),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => _controller.selectLayer(i),
+                          onLongPress: () => _renameLayer(i),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                            Row(children: [
+                              Expanded(
+                                child: Text('${_t('طبقة', 'Layer')} ${layer.name} · ${(layer.opacity * 100).round()}%',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.fade,
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: StudentSurface.ink(context))),
+                              ),
+                              DropdownButton<StudioBlend>(
+                                key: ValueKey('studio-layer-blend-$i'),
+                                value: layer.blend,
+                                isDense: true,
+                                underline: const SizedBox.shrink(),
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: StudentSurface.ink(context)),
+                                items: [
+                                  for (final b in StudioBlend.values)
+                                    DropdownMenuItem(value: b, child: Text(_t(_blendNames[b]!.$1, _blendNames[b]!.$2))),
+                                ],
+                                onChanged: (b) {
+                                  if (b != null) _controller.setBlend(i, b);
+                                },
+                              ),
+                            ]),
+                            Row(children: [
+                              _tinyToggle(
+                                key: ValueKey('studio-layer-alpha-$i'),
+                                icon: Icons.texture_rounded,
+                                tooltip: _t('قفل الشفافية: ارسم داخل ما في الطبقة فقط', 'Alpha lock: paint only inside what is there'),
+                                color: layer.alphaLock ? const Color(0xFF7C3AED) : StudentSurface.mutedInk(context),
+                                active: layer.alphaLock,
+                                onTap: () => _controller.toggleAlphaLock(i),
+                              ),
+                              _tinyToggle(
+                                key: ValueKey('studio-layer-clip-$i'),
+                                icon: Icons.subdirectory_arrow_right_rounded,
+                                tooltip: _t('قناع القصّ: تظهر داخل الطبقة التي تحتها', 'Clipping mask: show only inside the layer below'),
+                                color: layer.clip ? const Color(0xFF7C3AED) : StudentSurface.mutedInk(context),
+                                active: layer.clip,
+                                onTap: i == 0 ? null : () => _controller.toggleClip(i),
+                              ),
+                              Expanded(
+                                child: SizedBox(
+                                  height: 28,
+                                  child: Slider(
+                                    key: ValueKey('studio-layer-opacity-$i'),
+                                    value: layer.opacity,
+                                    onChangeStart: (_) => _controller.beginOpacityChange(),
+                                    onChanged: (v) => _controller.setOpacity(i, v),
+                                  ),
+                                ),
+                              ),
+                            ]),
+                          ]),
+                        ),
+                      ),
+                    ]),
                   ),
-                ]),
-              ),
+                );
+              },
+            ),
+            Text(
+              _t('↕️ اسحب المقبض لترتيب الطبقات · اضغط مطوّلاً على الاسم لإعادة تسميتها',
+                  '↕️ Drag the handle to reorder · long-press a name to rename'),
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: StudentSurface.mutedInk(context)),
+            ),
           ]);
         },
       );
+
+  Widget _tinyToggle({
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onTap,
+    Color? color,
+    bool active = false,
+  }) =>
+      Tooltip(
+        message: tooltip,
+        child: InkResponse(
+          key: key,
+          onTap: onTap,
+          radius: 18,
+          child: Container(
+            width: 30,
+            height: 26,
+            decoration: active ? BoxDecoration(color: const Color(0x227C3AED), borderRadius: BorderRadius.circular(8)) : null,
+            child: Icon(icon, size: 18, color: onTap == null ? StudentSurface.outline(context) : color),
+          ),
+        ),
+      );
+
+  Future<void> _renameLayer(int index) async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => _TextPrompt(
+        title: _t('اسم الطبقة', 'Layer name'),
+        fieldKey: const ValueKey('studio-layer-name'),
+        okKey: const ValueKey('studio-layer-name-ok'),
+        ok: _t('حفظ', 'Save'),
+        initial: _controller.layers[index].name,
+      ),
+    );
+    if (name != null && mounted && index < _controller.layers.length) _controller.rename(index, name);
+  }
+}
+
+/// نافذةُ كتابةٍ قصيرة تملك حقلَها: يبقى حيّاً حتى تنتهي حركةُ إغلاقها.
+class _TextPrompt extends StatefulWidget {
+  const _TextPrompt({
+    required this.title,
+    required this.fieldKey,
+    required this.okKey,
+    required this.ok,
+    this.hint,
+    this.initial = '',
+    this.multiline = false,
+  });
+
+  final String title;
+  final Key fieldKey;
+  final Key okKey;
+  final String ok;
+  final String? hint;
+  final String initial;
+  final bool multiline;
+
+  @override
+  State<_TextPrompt> createState() => _TextPromptState();
+}
+
+class _TextPromptState extends State<_TextPrompt> {
+  late final TextEditingController _field = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: StudentSettings.direction,
+        child: AlertDialog(
+          title: Text(widget.title),
+          content: TextField(
+            key: widget.fieldKey,
+            controller: _field,
+            autofocus: true,
+            maxLines: widget.multiline ? 3 : 1,
+            minLines: 1,
+            decoration: InputDecoration(hintText: widget.hint),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(_t('إلغاء', 'Cancel'))),
+            FilledButton(key: widget.okKey, onPressed: () => Navigator.pop(context, _field.text), child: Text(widget.ok)),
+          ],
+        ),
+      );
+}
+
+// ── المقابض والطبقةُ العلوية ─────────────────────────────────────────────
+
+enum _HandleKind { move, corner, edge, rotate, mesh }
+
+class _Handle {
+  const _Handle(this.kind, this.index, this.pos);
+
+  final _HandleKind kind;
+  final int index;
+  final Offset pos;
+}
+
+/// مقابضُ العنصر العائم في الوضع [mode] — بوحدات اللوحة؛ [docPerPx] وحداتُ
+/// اللوحة في نقطة الشاشة الواحدة (لمقبض التدوير فوق الإطار).
+List<_Handle> _studioHandles(StudioElement e, StudioTransformMode mode, double docPerPx) {
+  final g = e.grid;
+  const n = studioMeshSide - 1;
+  final corners = [g[0], g[n], g[studioMeshSide * studioMeshSide - 1], g[n * studioMeshSide]];
+  final edges = [meshPoint(g, 0.5, 0), meshPoint(g, 1, 0.5), meshPoint(g, 0.5, 1), meshPoint(g, 0, 0.5)];
+  switch (mode) {
+    case StudioTransformMode.free:
+      final center = e.center;
+      final out = edges[0] - center;
+      final up = out.distance < 0.001 ? const Offset(0, -1) : out / out.distance;
+      return [
+        _Handle(_HandleKind.rotate, 0, edges[0] + up * (36 * docPerPx)),
+        for (var i = 0; i < 4; i++) _Handle(_HandleKind.corner, i, corners[i]),
+        for (var i = 0; i < 4; i++) _Handle(_HandleKind.edge, i, edges[i]),
+      ];
+    case StudioTransformMode.skew:
+      return [for (var i = 0; i < 4; i++) _Handle(_HandleKind.edge, i, edges[i])];
+    case StudioTransformMode.perspective:
+      return [for (var i = 0; i < 4; i++) _Handle(_HandleKind.corner, i, corners[i])];
+    case StudioTransformMode.warp:
+      return [for (var i = 0; i < g.length; i++) _Handle(_HandleKind.mesh, i, g[i])];
+  }
+}
+
+/// ما يُرسم فوق اللوحة ولا يُحفظ: أدلّةُ التناظر والمسطرة الدائرية، والتحديد،
+/// وإطارُ العنصر العائم ومقابضُه.
+class _OverlayPainter extends CustomPainter {
+  _OverlayPainter({
+    required this.controller,
+    required this.symmetry,
+    required this.circle,
+    required this.draft,
+    required this.draftRect,
+    required this.mode,
+    required this.docPerPx,
+  }) : super(repaint: controller);
+
+  final StudioController controller;
+  final StudioSymmetry symmetry;
+  final bool circle;
+  final List<Offset> draft;
+  final bool draftRect;
+  final StudioTransformMode mode;
+  final double docPerPx;
+
+  static const _violet = Color(0xFF7C3AED);
+
+  void _dashed(Canvas canvas, Path path, double width) {
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width * 2
+        ..color = const Color(0xCCFFFFFF),
+    );
+    final dash = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..color = _violet;
+    final step = 8 * docPerPx;
+    for (final metric in path.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += step * 2) {
+        canvas.drawPath(metric.extractPath(d, math.min(d + step, metric.length)), dash);
+      }
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..save()
+      ..scale(size.shortestSide / studioSize);
+    final w = 1.5 * docPerPx;
+    const c = Offset(studioSize / 2, studioSize / 2);
+    final guide = Paint()
+      ..strokeWidth = w
+      ..color = const Color(0x887C3AED);
+    switch (symmetry) {
+      case StudioSymmetry.none:
+        break;
+      case StudioSymmetry.vertical:
+        canvas.drawLine(const Offset(studioSize / 2, 0), const Offset(studioSize / 2, studioSize), guide);
+      case StudioSymmetry.horizontal:
+        canvas.drawLine(const Offset(0, studioSize / 2), const Offset(studioSize, studioSize / 2), guide);
+      case StudioSymmetry.quad:
+        canvas
+          ..drawLine(const Offset(studioSize / 2, 0), const Offset(studioSize / 2, studioSize), guide)
+          ..drawLine(const Offset(0, studioSize / 2), const Offset(studioSize, studioSize / 2), guide);
+      case StudioSymmetry.radial:
+        for (var k = 0; k < 3; k++) {
+          final d = Offset.fromDirection(-math.pi / 2 + k * math.pi / 3, studioSize * 0.75);
+          canvas.drawLine(c - d, c + d, guide);
+        }
+    }
+    if (circle) {
+      canvas
+        ..drawCircle(c, 6 * docPerPx, guide..style = PaintingStyle.stroke)
+        ..drawLine(c - Offset(12 * docPerPx, 0), c + Offset(12 * docPerPx, 0), guide)
+        ..drawLine(c - Offset(0, 12 * docPerPx), c + Offset(0, 12 * docPerPx), guide);
+    }
+    final selection = controller.selection;
+    if (selection != null) _dashed(canvas, Path()..addPolygon(selection, true), w);
+    if (draft.length >= 2) {
+      final path = Path();
+      if (draftRect) {
+        path.addRect(Rect.fromPoints(draft[0], draft[1]));
+      } else {
+        path.addPolygon(draft, false);
+      }
+      _dashed(canvas, path, w);
+    }
+    final f = controller.floating;
+    if (f != null) {
+      final e = f.element;
+      if (mode == StudioTransformMode.warp) {
+        final line = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = w * 0.8
+          ..color = const Color(0x997C3AED);
+        for (var k = 1; k < studioMeshSide - 1; k++) {
+          final t = k / (studioMeshSide - 1);
+          canvas
+            ..drawPath(Path()..addPolygon([for (var s = 0; s <= 12; s++) meshPoint(e.grid, s / 12, t)], false), line)
+            ..drawPath(Path()..addPolygon([for (var s = 0; s <= 12; s++) meshPoint(e.grid, t, s / 12)], false), line);
+        }
+      }
+      _dashed(canvas, studioMeshOutline(e.grid), w);
+      final r = 9 * docPerPx;
+      final fill = Paint()..color = Colors.white;
+      final ring = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5 * docPerPx
+        ..color = _violet;
+      for (final h in _studioHandles(e, mode, docPerPx)) {
+        switch (h.kind) {
+          case _HandleKind.rotate:
+            canvas
+              ..drawLine(meshPoint(e.grid, 0.5, 0), h.pos, ring)
+              ..drawCircle(h.pos, r, Paint()..color = _violet)
+              ..drawCircle(h.pos, r * 0.45, fill);
+          case _HandleKind.edge:
+            final rect = Rect.fromCenter(center: h.pos, width: r * 1.6, height: r * 1.6);
+            canvas
+              ..drawRect(rect, fill)
+              ..drawRect(rect, ring);
+          case _HandleKind.corner:
+          case _HandleKind.mesh:
+          case _HandleKind.move:
+            canvas
+              ..drawCircle(h.pos, h.kind == _HandleKind.mesh ? r * 0.75 : r, fill)
+              ..drawCircle(h.pos, h.kind == _HandleKind.mesh ? r * 0.75 : r, ring);
+        }
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_OverlayPainter old) =>
+      old.controller != controller ||
+      old.symmetry != symmetry ||
+      old.circle != circle ||
+      old.draft.length != draft.length ||
+      (draft.isNotEmpty && old.draft.last != draft.last) ||
+      old.draftRect != draftRect ||
+      old.mode != mode ||
+      old.docPerPx != docPerPx;
+}
+
+/// صورةٌ مصغّرةٌ لملصق.
+class _StickerThumb extends CustomPainter {
+  _StickerThumb(this.sticker);
+
+  final StudioSticker sticker;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..save()
+      ..scale(size.shortestSide / 100);
+    sticker.paint(canvas);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_StickerThumb old) => old.sticker.id != sticker.id;
 }
 
 /// صورةٌ مصغّرةٌ لطبقةٍ واحدة على شبكة الشفافية.

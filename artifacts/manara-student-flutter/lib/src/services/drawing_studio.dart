@@ -8,6 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'coloring_canvas.dart';
 import 'coloring_drawings.dart';
+import 'studio_elements.dart';
+
+export 'studio_elements.dart';
+export 'studio_stickers.dart';
 
 /// «استوديو الرسم»: رسمٌ حرٌّ بطبقات — منفصلٌ عن ألعاب التلوين.
 ///
@@ -26,7 +30,21 @@ const double studioSize = 1000;
 
 /// الفرش: قلمُ حبرٍ يرقّ بالسرعة، وقلمُ رصاص، وقلمُ تحبيرٍ مدبّبُ الطرفين،
 /// وفرشاةٌ زيتية بشعيراتها، وألوانٌ مائية، وبخّاخ، وقلمُ تحديد، وممحاة.
-enum StudioBrush { inkPen, pencil, inking, sketch, calligraphy, oil, watercolor, softBrush, airbrush, crayon, neon, marker, eraser }
+///
+/// والمضافُ بعدها: قلمُ حبرٍ ناعمُ الحوافّ، وقلمُ تظليلٍ بخطوطٍ مائلة، وممحاةٌ
+/// ناعمة، وفرشٌ زخرفية: نجومٌ وقلوبٌ وقوسُ قزح.
+enum StudioBrush {
+  inkPen, pencil, inking, sketch, calligraphy, oil, watercolor, softBrush, airbrush, crayon, neon, marker, eraser,
+  softPen, shading, softEraser, stars, hearts, rainbow,
+}
+
+extension StudioBrushKind on StudioBrush {
+  bool get isEraser => this == StudioBrush.eraser || this == StudioBrush.softEraser;
+}
+
+/// التناظر: لا شيء، أو حول المحور العمودي، أو الأفقي، أو الاثنين معاً، أو
+/// دائريٌّ بستّ نسخ.
+enum StudioSymmetry { none, vertical, horizontal, quad, radial }
 
 /// مزجُ الطبقة بما تحتها، كما في برامج الرسم: عادي، وضرب، وتفتيح، وتراكب،
 /// وإضافة، وتغميق، وتفتيحُ الأفتح.
@@ -46,7 +64,9 @@ const studioBlendModes = <StudioBlend, BlendMode>{
 enum StudioShape { line, rectangle, ellipse, triangle, star, hexagon, arrow }
 
 /// [template]: خطوطُ قالبٍ جاهز من المكتبة. [fill]: دلوٌ يملأ منطقةً من قالب.
-enum StudioOpKind { stroke, shape, gradient, template, fill }
+/// [element]: ملصقٌ أو نصٌّ أو صورةٌ محوَّلة ([StudioElement]). [cut]: مساحةٌ
+/// تُمحى (ما رُفع بأداة التحديد). [spans]: مساحةُ الدلو الذكي.
+enum StudioOpKind { stroke, shape, gradient, template, fill, element, cut, spans }
 
 // ── مكتبةُ القوالب ─────────────────────────────────────────────────────
 
@@ -136,10 +156,18 @@ class StudioOp {
     this.shape = StudioShape.line,
     this.filled = false,
     this.radial = false,
-    this.mirror = false,
+    bool mirror = false,
+    StudioSymmetry symmetry = StudioSymmetry.none,
     this.template,
     this.region = -1,
-  });
+    this.element,
+    this.spans,
+    this.atop = false,
+  }) : symmetry = symmetry != StudioSymmetry.none
+            ? symmetry
+            : mirror
+                ? StudioSymmetry.vertical
+                : StudioSymmetry.none;
 
   final StudioOpKind kind;
 
@@ -149,10 +177,13 @@ class StudioOp {
   /// منطقةُ القالب التي يملؤها الدلو (`-1` الخلفية).
   final int region;
 
-  /// مسطرةُ التماثل: يُرسم مرّةً ثانيةً معكوساً حول منتصف اللوحة.
-  final bool mirror;
+  /// التناظر: يُرسم الخطُّ معكوساً أو مكرّراً حول منتصف اللوحة.
+  final StudioSymmetry symmetry;
 
-  /// الخطّ: نقاطُه. الشكلُ والتدرّج: نقطتان — البدايةُ والنهاية.
+  /// مسطرةُ التماثل العمودية — الأقدمُ والأشيع.
+  bool get mirror => symmetry == StudioSymmetry.vertical;
+
+  /// الخطّ: نقاطُه. الشكلُ والتدرّج: نقطتان — البدايةُ والنهاية. والقطعُ: مضلّعُه.
   final List<Offset> points;
   final Color color;
 
@@ -165,6 +196,15 @@ class StudioOp {
   final bool filled;
   final bool radial;
 
+  /// العنصرُ المحوَّل لعمليّة [StudioOpKind.element].
+  final StudioElement? element;
+
+  /// أشرطةُ الدلو الذكي (y، من، إلى) لعمليّة [StudioOpKind.spans].
+  final List<int>? spans;
+
+  /// رُسمت والطبقةُ بقفل الشفافية: لا تظهر إلا فوق ما رُسم قبلها فيها.
+  final bool atop;
+
   StudioOp frozen() => StudioOp(
         kind: kind,
         points: List.unmodifiable(points),
@@ -176,9 +216,12 @@ class StudioOp {
         shape: shape,
         filled: filled,
         radial: radial,
-        mirror: mirror,
+        symmetry: symmetry,
         template: template,
         region: region,
+        element: element,
+        spans: spans,
+        atop: atop,
       );
 
   Map<String, Object?> toJson() => {
@@ -194,8 +237,12 @@ class StudioOp {
         if (filled) 'f': 1,
         if (radial) 'r': 1,
         if (mirror) 'm': 1,
+        if (symmetry != StudioSymmetry.none && !mirror) 'sy': symmetry.name,
         if (template != null) 't': template,
         if (kind == StudioOpKind.fill) 'ri': region,
+        if (element != null) 'e': element!.toJson(),
+        if (spans != null) 'sp': spans,
+        if (atop) 'at': 1,
       };
 
   static StudioOp? fromJson(Object? json) {
@@ -210,6 +257,9 @@ class StudioOp {
     }
     if (points.isEmpty) return null;
     final c = json['c'], c2 = json['c2'];
+    final element = StudioElement.fromJson(json['e']);
+    if (kind == StudioOpKind.element && element == null) return null;
+    final rawSpans = json['sp'];
     return StudioOp(
       kind: kind,
       points: List.unmodifiable(points),
@@ -222,8 +272,12 @@ class StudioOp {
       filled: json['f'] == 1,
       radial: json['r'] == 1,
       mirror: json['m'] == 1,
+      symmetry: StudioSymmetry.values.where((s) => s.name == json['sy']).firstOrNull ?? StudioSymmetry.none,
       template: json['t'] is String ? json['t'] as String : null,
       region: (json['ri'] as num?)?.toInt() ?? -1,
+      element: element,
+      spans: rawSpans is List ? List<int>.unmodifiable([for (final v in rawSpans) if (v is num) v.toInt()]) : null,
+      atop: json['at'] == 1,
     );
   }
 }
@@ -239,6 +293,8 @@ class StudioLayer {
     this.ops = const [],
     this.blend = StudioBlend.normal,
     this.locked = false,
+    this.alphaLock = false,
+    this.clip = false,
   });
 
   final int id;
@@ -251,6 +307,13 @@ class StudioLayer {
   /// طبقةٌ مقفلة لا يُرسم عليها — تحفظ ما أُنجز من الخطأ.
   final bool locked;
 
+  /// قفلُ الشفافية: ما يُرسم بعده لا يظهر إلا فوق ما في الطبقة أصلاً — تلوينٌ
+  /// داخل الشكل لا يخرج منه.
+  final bool alphaLock;
+
+  /// قناعُ القصّ: تظهر الطبقةُ داخل ما في الطبقة التي تحتها وحده.
+  final bool clip;
+
   StudioLayer copyWith({
     String? name,
     double? opacity,
@@ -258,6 +321,8 @@ class StudioLayer {
     List<StudioOp>? ops,
     StudioBlend? blend,
     bool? locked,
+    bool? alphaLock,
+    bool? clip,
   }) =>
       StudioLayer(
         id: id,
@@ -267,6 +332,8 @@ class StudioLayer {
         ops: ops ?? this.ops,
         blend: blend ?? this.blend,
         locked: locked ?? this.locked,
+        alphaLock: alphaLock ?? this.alphaLock,
+        clip: clip ?? this.clip,
       );
 
   Map<String, Object?> toJson() => {
@@ -276,6 +343,8 @@ class StudioLayer {
         if (!visible) 'h': 1,
         if (blend != StudioBlend.normal) 'b': blend.name,
         if (locked) 'l': 1,
+        if (alphaLock) 'al': 1,
+        if (clip) 'cl': 1,
         'ops': [for (final op in ops) op.toJson()],
       };
 
@@ -289,6 +358,8 @@ class StudioLayer {
       visible: json['h'] != 1,
       blend: StudioBlend.values.where((b) => b.name == json['b']).firstOrNull ?? StudioBlend.normal,
       locked: json['l'] == 1,
+      alphaLock: json['al'] == 1,
+      clip: json['cl'] == 1,
       ops: List.unmodifiable([
         if (raw is List)
           for (final item in raw)
@@ -311,15 +382,24 @@ class StudioPen {
     this.gradient = false,
     this.radial = false,
     this.ruler = false,
+    this.circle = false,
     this.stabilizer = 0,
-    this.mirror = false,
-  });
+    bool mirror = false,
+    StudioSymmetry symmetry = StudioSymmetry.none,
+  }) : symmetry = symmetry != StudioSymmetry.none
+            ? symmetry
+            : mirror
+                ? StudioSymmetry.vertical
+                : StudioSymmetry.none;
 
   /// مثبّتُ الخطّ: من صفر (بلا تنعيم) إلى ٠٫٩ (خطٌّ ناعمٌ جدّاً يتبع اليدَ بتأنٍّ).
   final double stabilizer;
 
+  /// التناظر.
+  final StudioSymmetry symmetry;
+
   /// مسطرةُ التماثل العمودية.
-  final bool mirror;
+  bool get mirror => symmetry == StudioSymmetry.vertical;
 
   final StudioBrush brush;
   final Color color;
@@ -337,9 +417,29 @@ class StudioPen {
 
   /// المسطرة: الخطُّ مستقيمٌ من أوّل لمسةٍ إلى الإصبع، بزوايا كلَّ ١٥°.
   final bool ruler;
+
+  /// المسطرةُ الدائرية: الخطُّ على دائرةٍ مركزُها منتصفُ اللوحة، نصفُ قطرها
+  /// بُعدُ أوّل لمسةٍ عنه.
+  final bool circle;
 }
 
 typedef _Snapshot = ({List<StudioLayer> layers, int active});
+
+/// العنصرُ العائمُ قبل تثبيته: ملصقٌ أو نصٌّ أو صورةٌ أو قطعةٌ رُفعت بالتحديد.
+class StudioFloating {
+  StudioFloating({required this.element, required this.layerId, this.cut, this.newLayer = false});
+
+  StudioElement element;
+
+  /// الطبقةُ التي يُثبَّت فيها (وتُقطع منها القطعةُ المرفوعة).
+  final int layerId;
+
+  /// مضلّعُ القطعة المرفوعة: يُمحى من طبقتها عند التثبيت، ويختفي منها أثناء التحويل.
+  final List<Offset>? cut;
+
+  /// يُثبَّت في طبقةٍ جديدة فوق النشطة.
+  final bool newLayer;
+}
 
 /// اللوحةُ وطبقاتُها، مع التراجع والإعادة.
 class StudioController extends ChangeNotifier {
@@ -358,8 +458,9 @@ class StudioController extends ChangeNotifier {
   StudioOp? _live;
   final List<_Snapshot> _history = [];
   final List<_Snapshot> _future = [];
+  bool _disposed = false;
 
-  static const maxLayers = 8;
+  static const maxLayers = 12;
   static const maxUndo = 80;
 
   List<StudioLayer> get layers => List.unmodifiable(_layers);
@@ -369,6 +470,12 @@ class StudioController extends ChangeNotifier {
   bool get canUndo => _history.isNotEmpty;
   bool get canRedo => _future.isNotEmpty;
   bool get isEmpty => _layers.every((l) => l.ops.isEmpty);
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   _Snapshot get _now => (layers: List.of(_layers), active: _active);
 
@@ -399,15 +506,19 @@ class StudioController extends ChangeNotifier {
 
   // ── الرسم ──
 
+  static const Offset _center = Offset(studioSize / 2, studioSize / 2);
+
   void begin(Offset p, StudioPen pen) {
     final kind = pen.gradient
         ? StudioOpKind.gradient
         : pen.shape != null
             ? StudioOpKind.shape
             : StudioOpKind.stroke;
+    _circle = kind == StudioOpKind.stroke && pen.circle && !pen.ruler;
+    _circleRadius = math.max(4, (p - _center).distance);
     _live = StudioOp(
       kind: kind,
-      points: [p],
+      points: [_circle ? _onCircle(p) : p],
       color: pen.color,
       color2: pen.color2,
       size: pen.size,
@@ -416,7 +527,8 @@ class StudioController extends ChangeNotifier {
       shape: pen.shape ?? StudioShape.line,
       filled: pen.filled,
       radial: pen.radial,
-      mirror: pen.mirror,
+      symmetry: kind == StudioOpKind.gradient ? StudioSymmetry.none : pen.symmetry,
+      atop: activeLayer.alphaLock && !(kind == StudioOpKind.stroke && pen.brush.isEraser),
     );
     _ruler = pen.ruler;
     _stabilizer = pen.stabilizer.clamp(0.0, 0.9);
@@ -424,6 +536,14 @@ class StudioController extends ChangeNotifier {
   }
 
   bool _ruler = false;
+  bool _circle = false;
+  double _circleRadius = 100;
+
+  Offset _onCircle(Offset p) {
+    final d = p - _center;
+    if (d.distance < 0.001) return _center + Offset(_circleRadius, 0);
+    return _center + d / d.distance * _circleRadius;
+  }
 
   /// زاويةٌ مقرّبةٌ إلى أقرب ١٥° من [from]، بالطول نفسه.
   static Offset snapAngle(Offset from, Offset to) {
@@ -447,7 +567,8 @@ class StudioController extends ChangeNotifier {
       }
     } else {
       // ‏المثبّت: النقطةُ الجديدة بين ما سبق وموضعِ الإصبع، فتذوب رجفةُ اليد.
-      final target = _stabilizer > 0 ? Offset.lerp(p, points.last, _stabilizer)! : p;
+      var target = _stabilizer > 0 ? Offset.lerp(p, points.last, _stabilizer)! : p;
+      if (_circle) target = _onCircle(target);
       if ((points.last - target).distance < 0.8) return;
       points.add(target);
     }
@@ -485,11 +606,15 @@ class StudioController extends ChangeNotifier {
 
   void _commit(StudioOp op) {
     _remember();
-    final layer = activeLayer;
+    _append(_active, op);
+    notifyListeners();
+  }
+
+  void _append(int index, StudioOp op) {
+    final layer = _layers[index];
     final next = layer.copyWith(ops: List.unmodifiable([...layer.ops, op]));
     _extendPicture(layer, next, op);
-    _layers[_active] = next;
-    notifyListeners();
+    _layers[index] = next;
   }
 
   /// القالبُ المفتوح في اللوحة، إن كان.
@@ -515,8 +640,50 @@ class StudioController extends ChangeNotifier {
       opacity: opacity,
       template: drawing.id,
       region: region,
+      atop: activeLayer.alphaLock,
     ));
     return true;
+  }
+
+  /// الدلو الذكي: يملأ المساحةَ المتّصلة تحت [p] كما تُرى في اللوحة كلِّها —
+  /// [tolerance] (٠–٢٥٥) حساسيةُ اللون، و[expand] تمدّدُ الحافّة بالنقاط.
+  /// يعيد `false` والطبقةُ مقفلة أو لا مساحةَ تحت اللمسة.
+  Future<bool> smartFill(Offset p, Color color, {double opacity = 1, int tolerance = 32, int expand = 1}) async {
+    if (activeLayer.locked) return false;
+    final x = p.dx.floor(), y = p.dy.floor();
+    const side = studioSize ~/ 1;
+    if (x < 0 || y < 0 || x >= side || y >= side) return false;
+    final pixels = await _rasterRgba(side);
+    if (pixels == null || _disposed) return false;
+    final spans = studioFloodFill(pixels, side, side, x, y, tolerance: tolerance, expand: expand);
+    if (spans.isEmpty) return false;
+    _commit(StudioOp(
+      kind: StudioOpKind.spans,
+      points: List.unmodifiable([p]),
+      color: color,
+      opacity: opacity,
+      spans: List<int>.unmodifiable(spans),
+      atop: activeLayer.alphaLock,
+    ));
+    return true;
+  }
+
+  Future<Uint8List?> _rasterRgba(int side) async {
+    try {
+      await StudioImages.ready(imageKeys);
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)..scale(side / studioSize);
+      paintDocument(canvas, overlays: false);
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(side, side);
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      picture.dispose();
+      image.dispose();
+      return data?.buffer.asUint8List();
+    } catch (error) {
+      debugPrint('[studio] raster failed: $error');
+      return null;
+    }
   }
 
   /// لوحةٌ جديدةٌ من القالب [id]: طبقةُ تلوينٍ في الأسفل نشطة، وفوقها طبقةُ
@@ -536,6 +703,120 @@ class StudioController extends ChangeNotifier {
         ]),
       ),
     ]);
+  }
+
+  // ── العنصرُ العائم: ملصق، نصّ، صورة، أو قطعةٌ مرفوعة ──
+
+  StudioFloating? _floating;
+  StudioFloating? get floating => _floating;
+
+  int _indexOfLayer(int id) => _layers.indexWhere((l) => l.id == id);
+
+  /// يضع [element] عائماً فوق الطبقة النشطة، ليُحرَّك ويُحوَّل قبل تثبيته.
+  void startFloating(StudioElement element, {List<Offset>? cut, bool newLayer = false}) {
+    _live = null;
+    _floating = StudioFloating(element: element, layerId: activeLayer.id, cut: cut, newLayer: newLayer);
+    notifyListeners();
+  }
+
+  void updateFloating(StudioElement element) {
+    final f = _floating;
+    if (f == null) return;
+    f.element = element;
+    notifyListeners();
+  }
+
+  void cancelFloating() {
+    if (_floating == null) return;
+    _floating = null;
+    notifyListeners();
+  }
+
+  /// يثبّت العنصرَ العائم في طبقته (أو في طبقةٍ جديدة) — خطوةُ تراجعٍ واحدة.
+  bool commitFloating() {
+    final f = _floating;
+    if (f == null) return false;
+    _floating = null;
+    var index = _indexOfLayer(f.layerId);
+    if (index < 0) index = _active;
+    _remember();
+    if (f.cut != null && f.cut!.length >= 3) {
+      _append(index, StudioOp(kind: StudioOpKind.cut, points: List.unmodifiable(f.cut!), color: const Color(0xFF000000)));
+    }
+    if (f.newLayer && _layers.length < maxLayers) {
+      final id = _layers.map((l) => l.id).fold(0, math.max) + 1;
+      _layers.insert(index + 1, StudioLayer(id: id, name: '$id'));
+      index++;
+      _active = index;
+    }
+    _append(index, StudioOp(
+      kind: StudioOpKind.element,
+      points: List.unmodifiable([f.element.center]),
+      color: const Color(0xFF000000),
+      element: f.element,
+    ));
+    notifyListeners();
+    return true;
+  }
+
+  // ── التحديد ──
+
+  List<Offset>? _selection;
+
+  /// مضلّعُ التحديد بوحدات اللوحة.
+  List<Offset>? get selection => _selection;
+
+  void setSelection(List<Offset>? polygon) {
+    _selection = polygon == null || polygon.length < 3 ? null : List.unmodifiable(polygon);
+    notifyListeners();
+  }
+
+  /// يمحو ما داخل التحديد من الطبقة النشطة.
+  bool clearSelection() {
+    final sel = _selection;
+    if (sel == null || activeLayer.locked) return false;
+    _commit(StudioOp(kind: StudioOpKind.cut, points: sel, color: const Color(0xFF000000)));
+    return true;
+  }
+
+  /// يرفع ما داخل التحديد من الطبقة النشطة عنصراً عائماً يُحوَّل: [cut] يقطعه
+  /// من مكانه، وإلا يُنسخ.
+  Future<bool> liftSelection({bool cut = true}) async {
+    final sel = _selection;
+    if (sel == null || activeLayer.locked) return false;
+    final path = Path()..addPolygon(sel, true);
+    final bounds = path.getBounds().intersect(const Rect.fromLTWH(0, 0, studioSize, studioSize));
+    if (bounds.width < 2 || bounds.height < 2) return false;
+    final k = math.min(1.5, 900 / math.max(bounds.width, bounds.height));
+    final w = (bounds.width * k).ceil(), h = (bounds.height * k).ceil();
+    try {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)
+        ..scale(k)
+        ..translate(-bounds.left, -bounds.top)
+        ..clipPath(path);
+      canvas.drawPicture(pictureOf(activeLayer));
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(w, h);
+      picture.dispose();
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (data == null || _disposed) return false;
+      final key = StudioImages.put(data.buffer.asUint8List(), image: image);
+      _selection = null;
+      startFloating(
+        StudioElement(
+          kind: StudioElementKind.image,
+          image: key,
+          aspect: bounds.width / bounds.height,
+          grid: studioRectGrid(bounds.center, bounds.width, bounds.height),
+        ),
+        cut: cut ? sel : null,
+      );
+      return true;
+    } catch (error) {
+      debugPrint('[studio] lift failed: $error');
+      return false;
+    }
   }
 
   // ── الطبقات ──
@@ -561,7 +842,18 @@ class StudioController extends ChangeNotifier {
     _remember();
     final id = _layers.map((l) => l.id).fold(0, math.max) + 1;
     final source = activeLayer;
-    _layers.insert(_active + 1, StudioLayer(id: id, name: '${source.name}+', opacity: source.opacity, ops: source.ops));
+    _layers.insert(
+      _active + 1,
+      StudioLayer(
+        id: id,
+        name: '${source.name}+',
+        opacity: source.opacity,
+        ops: source.ops,
+        blend: source.blend,
+        alphaLock: source.alphaLock,
+        clip: source.clip,
+      ),
+    );
     _active++;
     notifyListeners();
   }
@@ -581,10 +873,17 @@ class StudioController extends ChangeNotifier {
   void moveLayer(int delta) {
     final to = _active + delta;
     if (to < 0 || to >= _layers.length) return;
+    reorderLayer(_active, to);
+  }
+
+  /// ينقل الطبقةَ [from] إلى الموضع [to] (من الأسفل) — بالسحب في قائمة الطبقات.
+  void reorderLayer(int from, int to) {
+    if (from < 0 || from >= _layers.length || to < 0 || to >= _layers.length || from == to) return;
     _remember();
-    final layer = _layers.removeAt(_active);
+    final activeId = activeLayer.id;
+    final layer = _layers.removeAt(from);
     _layers.insert(to, layer);
-    _active = to;
+    _active = _indexOfLayer(activeId);
     notifyListeners();
   }
 
@@ -614,19 +913,82 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void toggleAlphaLock(int index) {
+    _remember();
+    _layers[index] = _layers[index].copyWith(alphaLock: !_layers[index].alphaLock);
+    notifyListeners();
+  }
+
+  void toggleClip(int index) {
+    _remember();
+    _layers[index] = _layers[index].copyWith(clip: !_layers[index].clip);
+    notifyListeners();
+  }
+
+  void rename(int index, String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed == _layers[index].name) return;
+    _remember();
+    _layers[index] = _layers[index].copyWith(name: trimmed);
+    notifyListeners();
+  }
+
+  static bool _selfContained(StudioLayer layer) => layer.ops.every((op) =>
+      !op.atop && op.kind != StudioOpKind.cut && !(op.kind == StudioOpKind.stroke && op.brush.isEraser));
+
   /// يدمج الطبقةَ النشطة في التي تحتها. تُدمج كما هي حين تكون عاديّةً تامّة
   /// الظهور؛ وإلا فلا — كي لا يتغيّر شكلُ الرسمة بالدمج.
+  ///
+  /// وطبقةٌ فيها ممحاةٌ أو قطعٌ أو قفلُ شفافية تُدمج صورةً واحدة: عمليّاتُها
+  /// تخصّها، ولو نُقلت كما هي لمحت الممحاةُ ما في الطبقة التي تحتها.
   bool mergeDown() {
     if (_active == 0) return false;
     final top = activeLayer;
     final below = _layers[_active - 1];
-    if (top.opacity < 1 || top.blend != StudioBlend.normal || !top.visible) return false;
+    if (top.opacity < 1 || top.blend != StudioBlend.normal || !top.visible || top.clip) return false;
+    final StudioOp? flat;
+    if (_selfContained(top)) {
+      flat = null;
+    } else {
+      flat = _flatten(top);
+      if (flat == null) return false;
+    }
     _remember();
-    _layers[_active - 1] = below.copyWith(ops: List.unmodifiable([...below.ops, ...top.ops]));
+    _layers[_active - 1] = below.copyWith(ops: List.unmodifiable([...below.ops, if (flat != null) flat else ...top.ops]));
     _layers.removeAt(_active);
     _active--;
     notifyListeners();
     return true;
+  }
+
+  /// الطبقةُ صورةً واحدةً بحجم اللوحة — للدمج.
+  StudioOp? _flatten(StudioLayer layer) {
+    try {
+      const side = 1000;
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder)
+        ..scale(side / studioSize)
+        ..drawPicture(pictureOf(layer));
+      final picture = recorder.endRecording();
+      final image = picture.toImageSync(side, side);
+      picture.dispose();
+      // ‏البايتاتُ تُرمَّز بعد ذلك؛ والصورةُ تُرسم من الآن.
+      final key = 'flat-${layer.id}-${DateTime.now().microsecondsSinceEpoch}';
+      StudioImages.adopt(key, image);
+      return StudioOp(
+        kind: StudioOpKind.element,
+        points: const [Offset(studioSize / 2, studioSize / 2)],
+        color: const Color(0xFF000000),
+        element: StudioElement(
+          kind: StudioElementKind.image,
+          image: key,
+          grid: studioRectGrid(const Offset(studioSize / 2, studioSize / 2), studioSize, studioSize),
+        ),
+      );
+    } catch (error) {
+      debugPrint('[studio] flatten failed: $error');
+      return null;
+    }
   }
 
   /// يبدأ تغييرُ الشفافية بالمنزلق: خطوةُ تراجعٍ واحدة له كلِّه.
@@ -637,47 +999,94 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// مفاتيحُ الصور المستعملة في المشروع.
+  Set<String> get imageKeys => {
+        for (final layer in _layers)
+          for (final op in layer.ops)
+            if (op.element?.image case final key?) key,
+        if (_floating?.element.image case final key?) key,
+      };
+
   // ── الصور المسجّلة لكل طبقة ──
 
-  static final Expando<ui.Picture> _pictures = Expando('studio-layer-picture');
+  static final Expando<(int, ui.Picture)> _pictures = Expando('studio-layer-picture');
 
   static ui.Picture pictureOf(StudioLayer layer) {
+    final generation = StudioImages.generation.value;
     final cached = _pictures[layer];
-    if (cached != null) return cached;
+    if (cached != null && cached.$1 == generation) return cached.$2;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     for (final op in layer.ops) {
       paintOp(canvas, op);
     }
-    return _pictures[layer] = recorder.endRecording();
+    final picture = recorder.endRecording();
+    _pictures[layer] = (generation, picture);
+    return picture;
   }
 
   /// صورةُ [next] من صورة [previous] والعمليّة الجديدة وحدها.
   static void _extendPicture(StudioLayer previous, StudioLayer next, StudioOp op) {
     final old = _pictures[previous];
-    if (old == null) return;
+    if (old == null || old.$1 != StudioImages.generation.value) return;
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder)..drawPicture(old);
+    final canvas = Canvas(recorder)..drawPicture(old.$2);
     paintOp(canvas, op);
-    _pictures[next] = recorder.endRecording();
+    _pictures[next] = (old.$1, recorder.endRecording());
   }
 
-  /// يرسم اللوحةَ كلَّها بوحداتها على ورقٍ أبيض.
-  void paintDocument(Canvas canvas) {
-    const bounds = Rect.fromLTWH(0, 0, studioSize, studioSize);
-    canvas.drawRect(bounds, Paint()..color = const Color(0xFFFFFFFF));
-    for (var i = 0; i < _layers.length; i++) {
-      final layer = _layers[i];
-      if (!layer.visible || layer.opacity <= 0) continue;
-      canvas.saveLayer(
-        bounds,
-        Paint()
-          ..color = Color.fromRGBO(0, 0, 0, layer.opacity)
-          ..blendMode = studioBlendModes[layer.blend]!,
-      );
-      canvas.drawPicture(pictureOf(layer));
-      if (i == _active && _live != null) paintOp(canvas, _live!);
-      canvas.restore();
+  static const Rect _bounds = Rect.fromLTWH(0, 0, studioSize, studioSize);
+
+  static Paint _layerPaint(StudioLayer layer) => Paint()
+    ..color = Color.fromRGBO(0, 0, 0, layer.opacity)
+    ..blendMode = studioBlendModes[layer.blend]!;
+
+  /// يرسم اللوحةَ كلَّها بوحداتها على ورقٍ أبيض. و[overlays]: الخطُّ الجاري
+  /// والعنصرُ العائم — للشاشة لا للتصدير.
+  void paintDocument(Canvas canvas, {bool overlays = true}) {
+    canvas.drawRect(_bounds, Paint()..color = const Color(0xFFFFFFFF));
+    var i = 0;
+    while (i < _layers.length) {
+      final base = _layers[i];
+      // ‏الطبقاتُ المقصوصةُ فوقها تتبعها.
+      var j = i + 1;
+      while (j < _layers.length && _layers[j].clip) {
+        j++;
+      }
+      if (base.visible && base.opacity > 0) {
+        canvas.saveLayer(_bounds, _layerPaint(base));
+        _paintLayer(canvas, i, overlays);
+        for (var k = i + 1; k < j; k++) {
+          final clipped = _layers[k];
+          if (!clipped.visible || clipped.opacity <= 0) continue;
+          canvas.saveLayer(_bounds, _layerPaint(clipped));
+          _paintLayer(canvas, k, overlays);
+          // ‏لا يظهر منها إلا ما فوق رسم الطبقة الأساس.
+          canvas
+            ..saveLayer(_bounds, Paint()..blendMode = BlendMode.dstIn)
+            ..drawPicture(pictureOf(base))
+            ..restore()
+            ..restore();
+        }
+        canvas.restore();
+      }
+      i = j;
+    }
+    final f = _floating;
+    if (overlays && f != null && f.newLayer) paintStudioElement(canvas, f.element);
+  }
+
+  void _paintLayer(Canvas canvas, int index, bool overlays) {
+    final layer = _layers[index];
+    canvas.drawPicture(pictureOf(layer));
+    if (!overlays) return;
+    if (index == _active && _live != null) paintOp(canvas, _live!);
+    final f = _floating;
+    if (f != null && f.layerId == layer.id) {
+      if (f.cut != null && f.cut!.length >= 3) {
+        canvas.drawPath(Path()..addPolygon(f.cut!, true), Paint()..blendMode = BlendMode.clear);
+      }
+      if (!f.newLayer) paintStudioElement(canvas, f.element);
     }
   }
 
@@ -716,17 +1125,47 @@ class StudioController extends ChangeNotifier {
     ..isAntiAlias = true
     ..color = c;
 
+  /// نسخُ التناظر: تحويلاتٌ حول منتصف اللوحة.
+  static List<void Function(Canvas)> _symmetryCopies(StudioSymmetry s) {
+    void flipX(Canvas c) => c
+      ..translate(studioSize, 0)
+      ..scale(-1, 1);
+    void flipY(Canvas c) => c
+      ..translate(0, studioSize)
+      ..scale(1, -1);
+    switch (s) {
+      case StudioSymmetry.none:
+        return const [];
+      case StudioSymmetry.vertical:
+        return [flipX];
+      case StudioSymmetry.horizontal:
+        return [flipY];
+      case StudioSymmetry.quad:
+        return [flipX, flipY, (c) => flipY(c..translate(studioSize, 0)..scale(-1, 1))];
+      case StudioSymmetry.radial:
+        return [
+          for (var k = 1; k < 6; k++)
+            (Canvas c) => c
+              ..translate(studioSize / 2, studioSize / 2)
+              ..rotate(k * math.pi / 3)
+              ..translate(-studioSize / 2, -studioSize / 2),
+        ];
+    }
+  }
+
   static void paintOp(Canvas canvas, StudioOp op) {
+    if (op.atop) canvas.saveLayer(null, Paint()..blendMode = BlendMode.srcATop);
     _paintOnce(canvas, op);
-    if (op.mirror) {
-      canvas
-        ..save()
-        ..translate(studioSize, 0)
-        ..scale(-1, 1);
+    for (final copy in _symmetryCopies(op.symmetry)) {
+      canvas.save();
+      copy(canvas);
       _paintOnce(canvas, op);
       canvas.restore();
     }
+    if (op.atop) canvas.restore();
   }
+
+  static final Expando<Path> _spanPaths = Expando('studio-spans');
 
   static void _paintOnce(Canvas canvas, StudioOp op) {
     switch (op.kind) {
@@ -751,7 +1190,42 @@ class StudioController extends ChangeNotifier {
               ..color = op.color.withValues(alpha: op.color.a * op.opacity),
           )
           ..restore();
+      case StudioOpKind.element:
+        final element = op.element;
+        if (element != null) paintStudioElement(canvas, element, opacity: op.opacity);
+      case StudioOpKind.cut:
+        if (op.points.length < 3) return;
+        canvas.drawPath(Path()..addPolygon(op.points, true), Paint()..blendMode = BlendMode.clear);
+      case StudioOpKind.spans:
+        final spans = op.spans;
+        if (spans == null || spans.isEmpty) return;
+        final path = _spanPaths[op] ??= studioSpansPath(spans);
+        canvas.drawPath(
+          path,
+          Paint()
+            ..isAntiAlias = false
+            ..color = op.color.withValues(alpha: op.color.a * op.opacity),
+        );
     }
+  }
+
+  static Path _starPath(Offset c, double r, double turn) {
+    final path = Path();
+    for (var i = 0; i < 10; i++) {
+      final p = c + Offset.fromDirection(turn - math.pi / 2 + i * math.pi / 5, i.isOdd ? r * 0.45 : r);
+      i == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
+    }
+    return path..close();
+  }
+
+  static Path _heartPath(Offset c, double r) {
+    final s = r / 40;
+    Offset p(double x, double y) => c + Offset(x * s, y * s);
+    return Path()
+      ..moveTo(p(0, 34).dx, p(0, 34).dy)
+      ..cubicTo(p(-44, 6).dx, p(-44, 6).dy, p(-36, -38).dx, p(-36, -38).dy, p(0, -18).dx, p(0, -18).dy)
+      ..cubicTo(p(36, -38).dx, p(36, -38).dy, p(44, 6).dx, p(44, 6).dy, p(0, 34).dx, p(0, 34).dy)
+      ..close();
   }
 
   static void _paintStroke(Canvas canvas, StudioOp op) {
@@ -761,6 +1235,15 @@ class StudioController extends ChangeNotifier {
       canvas.drawPath(
         smoothPath(points),
         _line(Color.fromRGBO(0, 0, 0, op.opacity), w)..blendMode = BlendMode.dstOut,
+      );
+      return;
+    }
+    if (op.brush == StudioBrush.softEraser) {
+      canvas.drawPath(
+        smoothPath(points),
+        _line(Color.fromRGBO(0, 0, 0, op.opacity), w)
+          ..blendMode = BlendMode.dstOut
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.35),
       );
       return;
     }
@@ -782,10 +1265,34 @@ class StudioController extends ChangeNotifier {
           width = width * 0.6 + target * 0.4;
           canvas.drawLine(points[i - 1], points[i], _line(color, width));
         }
+      case StudioBrush.softPen:
+        // ‏حبرٌ بحافّةٍ ناعمة وطرفين يرقّان بسرعة اليد.
+        final n = points.length;
+        if (n < 3) {
+          canvas.drawPath(smoothPath(points), _line(color, w)..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.12));
+          break;
+        }
+        final taper = math.min(8, n ~/ 2);
+        var width = w;
+        for (var i = 1; i < n; i++) {
+          final speed = (points[i] - points[i - 1]).distance;
+          final edge = math.min(i, n - 1 - i);
+          final f = edge >= taper ? 1.0 : 0.3 + 0.7 * edge / taper;
+          final target = w * f * (0.5 + 0.5 * math.exp(-speed / 18));
+          width = width * 0.6 + target * 0.4;
+          canvas.drawLine(points[i - 1], points[i], _line(color, width)..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(0.5, width * 0.12)));
+        }
       case StudioBrush.pencil:
         final path = smoothPath(points);
         canvas.drawPath(path, _line(color.withValues(alpha: color.a * 0.75), math.max(1, w * 0.5)));
         canvas.drawPath(path.shift(const Offset(0.5, 0.4)), _line(color.withValues(alpha: color.a * 0.35), math.max(0.8, w * 0.35)));
+      case StudioBrush.shading:
+        // ‏تظليلٌ بخطوطٍ مائلةٍ متوازية خفيفة، كقلم الرصاص على جنبه.
+        final hatch = _line(color.withValues(alpha: color.a * 0.32), math.max(0.8, w * 0.12))..strokeCap = StrokeCap.butt;
+        final d = Offset.fromDirection(-math.pi / 4, w * 0.7);
+        for (final p in _along(points, math.max(1.2, w * 0.22))) {
+          canvas.drawLine(p - d, p + d, hatch);
+        }
       case StudioBrush.inking:
         // ‏مدبّبُ الطرفين: يبدأ رفيعاً ويغلظ ثم يرقّ في آخره.
         final n = points.length;
@@ -877,7 +1384,37 @@ class StudioController extends ChangeNotifier {
           smoothPath(points),
           _line(color.withValues(alpha: color.a * 0.55), w * 1.4)..strokeCap = StrokeCap.square,
         );
+      case StudioBrush.stars:
+        // ‏فرشاةٌ زخرفية: نجومٌ متتابعةٌ بأحجامٍ ودوراناتٍ متفاوتة.
+        final paint = Paint()
+          ..isAntiAlias = true
+          ..color = color;
+        var k = 0;
+        for (final p in _along(points, math.max(6, w * 1.8))) {
+          final r = w * (0.7 + 0.3 * ((k * 7) % 5) / 4);
+          canvas.drawPath(_starPath(p, r, k * 0.6), paint);
+          k++;
+        }
+      case StudioBrush.hearts:
+        final paint = Paint()
+          ..isAntiAlias = true
+          ..color = color;
+        var k = 0;
+        for (final p in _along(points, math.max(6, w * 1.9))) {
+          canvas.drawPath(_heartPath(p, w * (0.75 + 0.25 * ((k * 3) % 4) / 3)), paint);
+          k++;
+        }
+      case StudioBrush.rainbow:
+        // ‏قوسُ قزح: يتبدّل اللونُ على طول الخطّ.
+        var travelled = 0.0;
+        for (var i = 1; i < points.length; i++) {
+          travelled += (points[i] - points[i - 1]).distance;
+          final hue = (HSVColor.fromColor(op.color).hue + travelled * 0.9) % 360;
+          canvas.drawLine(points[i - 1], points[i], _line(HSVColor.fromAHSV(color.a, hue, 0.85, 1).toColor(), w));
+        }
+        if (points.length == 1) canvas.drawPath(smoothPath(points), _line(color, w));
       case StudioBrush.eraser:
+      case StudioBrush.softEraser:
         break;
     }
     if (layered) canvas.restore();
@@ -998,11 +1535,13 @@ class StudioController extends ChangeNotifier {
     }
   }
 
+  /// الصورةُ النهائية: كلُّ الطبقات والعناصر مدموجةً على الورق.
   Future<Uint8List?> toPng({int size = 1200}) async {
     try {
+      await StudioImages.ready(imageKeys);
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder)..scale(size / studioSize);
-      paintDocument(canvas);
+      paintDocument(canvas, overlays: false);
       final picture = recorder.endRecording();
       final image = await picture.toImage(size, size);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -1015,15 +1554,40 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  Map<String, Object?> toJson() => {
-        'id': id,
-        'v': 1,
-        'a': _active,
-        'layers': [for (final l in _layers) l.toJson()],
-      };
+  /// يرمّز ما لم يُرمَّز بعد من صور المشروع (طبقةٌ دُمجت صورةً) — قبل الحفظ.
+  Future<void> prepareForSave() => StudioImages.encodePending(imageKeys);
+
+  Map<String, Object?> toJson() {
+    final keys = {
+      for (final layer in _layers)
+        for (final op in layer.ops)
+          if (op.element?.image case final key?) key,
+    };
+    return {
+      'id': id,
+      'v': 1,
+      'a': _active,
+      'layers': [for (final l in _layers) l.toJson()],
+      if (keys.isNotEmpty)
+        'img': {
+          for (final key in keys)
+            if (StudioImages.bytes(key) case final bytes?) key: base64Encode(bytes),
+        },
+    };
+  }
 
   static StudioController? fromJson(Object? json) {
     if (json is! Map || json['id'] is! String) return null;
+    final images = json['img'];
+    if (images is Map) {
+      for (final e in images.entries) {
+        if (e.key is String && e.value is String) {
+          try {
+            StudioImages.register(e.key as String, base64Decode(e.value as String));
+          } catch (_) {}
+        }
+      }
+    }
     final raw = json['layers'];
     final layers = <StudioLayer>[
       if (raw is List)
@@ -1037,7 +1601,8 @@ class StudioController extends ChangeNotifier {
 
 /// يرسم اللوحةَ بأيّ حجم: للّوح وللصور المصغّرة.
 class StudioPainter extends CustomPainter {
-  StudioPainter(this.controller) : super(repaint: controller);
+  // ‏ويُعاد الرسمُ حين تُفكّ صورةٌ من صور المشروع.
+  StudioPainter(this.controller) : super(repaint: Listenable.merge([controller, StudioImages.generation]));
 
   final StudioController controller;
 
