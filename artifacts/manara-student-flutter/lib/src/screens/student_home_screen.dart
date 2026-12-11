@@ -410,12 +410,13 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
     };
   }
 
-  /// بطاقةٌ لا تظهر في النسخة المفتوحة: لا تُعرض ولا تُفتح من أيّ طريق
-  /// (تنبيهُ رسالة، دعوةُ تحدٍّ). وفي النسخة العادية خطأٌ دائماً.
+  /// بطاقةٌ لا تظهر في النسخة المفتوحة، أو أخفاها المشرفُ عن الزائر: لا
+  /// تُعرض ولا تُفتح من أيّ طريق (تنبيهُ رسالة، دعوةُ تحدٍّ).
   bool _isHiddenByEdition(int index) =>
       index >= 0 &&
       index < _homeSections.length &&
-      cardHiddenByEdition(_cardIdOf(_homeSections[index]));
+      (cardHiddenByEdition(_cardIdOf(_homeSections[index])) ||
+          DemoMode.hidesCard(_cardIdOf(_homeSections[index])));
 
   bool _isCardLocked(int index) =>
       index >= 0 &&

@@ -19,6 +19,14 @@ void main() {
     expect(DemoMode.studyGames, {'slingshot'});
     expect(DemoMode.teaserCards, {'meeting', 'tutor'});
     expect(DemoMode.allSurahs, isFalse);
+    expect(DemoMode.hiddenCards, isEmpty);
+  });
+
+  test('البطاقات المخفية تُخفى عن الزائر وحده', () {
+    DemoMode.applyRules({'hiddenCards': ['chat', 'kgworld']});
+    expect(DemoMode.hiddenCards, {'chat', 'kgworld'});
+    DemoMode.exit();
+    expect(DemoMode.hidesCard('chat'), isFalse, reason: 'الحساب الرسمي لا يتأثر');
   });
 
   test('قيود المشرف تُطبَّق، والفاسد يأخذ الافتراضي', () {

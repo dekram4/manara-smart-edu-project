@@ -14,6 +14,7 @@ type DemoRules = Record<string, number | boolean | string | string[]> & {
   studyGames: string[];
   allSurahs: boolean;
   teaserCards: string[];
+  hiddenCards: string[];
   updatedAt: string;
 };
 interface DemoRulesResponse {
@@ -24,6 +25,7 @@ interface DemoRulesResponse {
     max: number;
     studyGames: string[];
     teaserCards: string[];
+    hiddenCards?: string[];
     defaults: DemoRules;
   };
 }
@@ -48,6 +50,9 @@ const CARD_LABELS: Record<string, string> = {
   chat: 'دردشة منارة',
   challenge: 'تحدَّ زملاءك',
   study: 'مغامرة الأذكياء ومهمة المذاكرة',
+  recite: 'أبطال تسميع القرآن (الروضة)',
+  write: 'قلمي السحري (الروضة)',
+  kgworld: 'عالم الحكايات والمغامرات (الروضة)',
 };
 
 const toggle = (list: string[], value: string) =>
@@ -67,7 +72,7 @@ const GuestPermissions: React.FC = () => {
     try {
       const response = await managementRequest<DemoRulesResponse>('/api/demo-rules');
       setData(response);
-      setDraft(response.rules);
+      setDraft({ ...response.rules, hiddenCards: response.rules.hiddenCards ?? [] });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل صلاحيات الزائر');
     } finally {
@@ -186,6 +191,32 @@ const GuestPermissions: React.FC = () => {
               />
               فتح كل السور للزائر (بدونها تُفتح سورة الفاتحة وحدها)
             </label>
+          </section>
+
+          <section className="space-y-3">
+            <h3 className="text-xl font-black text-indigo-900">إخفاء بطاقات من صفحة الزائر</h3>
+            <p className="text-sm font-bold text-slate-500">البطاقة المخفية لا تظهر للزائر أبداً، ولا تؤثر على الطلاب أصحاب الحسابات.</p>
+            <div className="flex flex-wrap gap-2">
+              {(data.schema.hiddenCards ?? []).map(card => {
+                const hidden = draft.hiddenCards.includes(card);
+                return (
+                  <button
+                    key={card}
+                    type="button"
+                    aria-pressed={hidden}
+                    onClick={() => setDraft({ ...draft, hiddenCards: toggle(draft.hiddenCards, card) })}
+                    className={`rounded-xl px-4 py-2 font-black ${hidden ? 'bg-rose-600 text-white' : 'bg-emerald-100 text-emerald-800'}`}
+                  >
+                    {CARD_LABELS[card] ?? card} — {hidden ? 'مخفية' : 'ظاهرة'}
+                  </button>
+                );
+              })}
+            </div>
+            {data.schema.hiddenCards && draft.hiddenCards.length >= data.schema.hiddenCards.length && (
+              <p className="rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700">
+                تنبيه: كل البطاقات مخفية، فلن يرى الزائر أي شيء في صفحته.
+              </p>
+            )}
           </section>
 
           <section className="space-y-3">

@@ -6,6 +6,7 @@ import { logger } from "../lib/logger";
 import { readKv, storeConfig, writeKv } from "../lib/supabaseStore";
 import {
   DEFAULT_DEMO_RULES,
+  DEMO_HIDEABLE_CARDS,
   DEMO_LIMIT_FIELDS,
   DEMO_LIMIT_MAX,
   DEMO_RULES_KEY,
@@ -39,6 +40,7 @@ const schema = {
   max: DEMO_LIMIT_MAX,
   studyGames: DEMO_STUDY_GAMES,
   teaserCards: DEMO_TEASER_CARDS,
+  hiddenCards: DEMO_HIDEABLE_CARDS,
   defaults: DEFAULT_DEMO_RULES,
 };
 

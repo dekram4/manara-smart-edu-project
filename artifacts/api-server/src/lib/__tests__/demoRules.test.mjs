@@ -25,6 +25,13 @@ test("المفتاح ثابت والافتراضيّ يطابق أرقام ال�
   assert.deepEqual(DEFAULT_DEMO_RULES.studyGames, ["slingshot"]);
   assert.deepEqual(DEFAULT_DEMO_RULES.teaserCards, ["meeting", "tutor"]);
   assert.equal(DEFAULT_DEMO_RULES.allSurahs, false);
+  assert.deepEqual(DEFAULT_DEMO_RULES.hiddenCards, []);
+});
+
+test("إخفاء البطاقات يقبل بطاقات الصفحة وبطاقات الروضة وحدها", () => {
+  const rules = sanitizeDemoRules({ hiddenCards: ["chat", "kgworld", "write", "admin", 3] });
+  assert.deepEqual(rules.hiddenCards, ["chat", "write", "kgworld"]);
+  assert.deepEqual(sanitizeDemoRules({ hiddenCards: "chat" }).hiddenCards, []);
 });
 
 test("مدخلٌ فارغٌ أو فاسدٌ يعطي الافتراضيّ", () => {

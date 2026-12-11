@@ -93,6 +93,10 @@ class DemoMode {
   /// بطاقاتٌ تُعرَّف للزائر برسالةٍ تشرحها، ولا تُفتح.
   static Set<String> teaserCards = {'meeting', 'tutor'};
 
+  /// بطاقاتٌ يخفيها المشرف عن الزائر: لا تظهر في صفحته ولا تُفتح من أي طريق.
+  static Set<String> hiddenCards = {};
+  static bool hidesCard(String cardId) => active && hiddenCards.contains(cardId);
+
   /// «حلّ المسائل»: عددُ الأسئلة (مكتوبةً أو بالصوت أو بالصورة)، ثم القفل.
   static int solverQuestions = 2;
 
@@ -133,6 +137,8 @@ class DemoMode {
     if (games != null) studyGames = games.isEmpty ? {studyGame} : games;
     final teasers = names('teaserCards');
     if (teasers != null) teaserCards = teasers;
+    final hidden = names('hiddenCards');
+    if (hidden != null) hiddenCards = hidden;
     final surahs = rules['allSurahs'];
     if (surahs is bool) allSurahs = surahs;
   }
@@ -151,6 +157,7 @@ class DemoMode {
     chatVoices = 2;
     allSurahs = false;
     teaserCards = {'meeting', 'tutor'};
+    hiddenCards = {};
     solverQuestions = 2;
     duelQuestions = 3;
   }

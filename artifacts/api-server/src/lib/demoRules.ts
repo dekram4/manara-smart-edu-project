@@ -18,6 +18,12 @@ export const DEMO_TEASER_CARDS = [
   "solver", "meeting", "chat", "challenge", "study",
 ] as const;
 
+/**
+ * البطاقاتُ التي يمكن إخفاؤها عن الزائر تماماً: لا تظهر في صفحته أصلاً.
+ * وهي بطاقاتُ [DEMO_TEASER_CARDS] وبطاقاتُ الروضة الثلاث.
+ */
+export const DEMO_HIDEABLE_CARDS = [...DEMO_TEASER_CARDS, "recite", "write", "kgworld"] as const;
+
 /** الحدودُ العددية: اسمُ الحقل ووصفُه للوحة المشرف. */
 export const DEMO_LIMIT_FIELDS = [
   { key: "tracingItems", label: "قلمي السحري: عدد الحروف/الأرقام المفتوحة من كل مجموعة" },
@@ -36,11 +42,13 @@ export const DEMO_LIMIT_FIELDS = [
 export type DemoLimitKey = (typeof DEMO_LIMIT_FIELDS)[number]["key"];
 export type DemoStudyGame = (typeof DEMO_STUDY_GAMES)[number];
 export type DemoTeaserCard = (typeof DEMO_TEASER_CARDS)[number];
+export type DemoHideableCard = (typeof DEMO_HIDEABLE_CARDS)[number];
 
 export type DemoRules = Record<DemoLimitKey, number> & {
   studyGames: DemoStudyGame[];
   allSurahs: boolean;
   teaserCards: DemoTeaserCard[];
+  hiddenCards: DemoHideableCard[];
   updatedAt: string;
 };
 
@@ -62,6 +70,7 @@ export const DEFAULT_DEMO_RULES: DemoRules = {
   studyGames: ["slingshot"],
   allSurahs: false,
   teaserCards: ["meeting", "tutor"],
+  hiddenCards: [],
   updatedAt: "",
 };
 
@@ -91,6 +100,7 @@ export function sanitizeDemoRules(raw: unknown): DemoRules {
     studyGames: subsetOf(input.studyGames, DEMO_STUDY_GAMES, DEFAULT_DEMO_RULES.studyGames),
     allSurahs: typeof input.allSurahs === "boolean" ? input.allSurahs : DEFAULT_DEMO_RULES.allSurahs,
     teaserCards: subsetOf(input.teaserCards, DEMO_TEASER_CARDS, DEFAULT_DEMO_RULES.teaserCards),
+    hiddenCards: subsetOf(input.hiddenCards, DEMO_HIDEABLE_CARDS, DEFAULT_DEMO_RULES.hiddenCards),
     updatedAt: typeof input.updatedAt === "string" ? input.updatedAt.slice(0, 40) : "",
   };
 }
