@@ -28,6 +28,9 @@ import '../services/demo_mode.dart';
 import '../services/demo_rules.dart';
 import '../widgets/demo_ui.dart';
 
+/// مسارُ الزائر الوحيد: روضة منارة المعرفة.
+const guestTrack = 'kg';
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     required this.authService,
@@ -378,20 +381,13 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  /// «جرّب كزائر»: يختار المسارَ (الروضة أو الصف الرابع) ثم يدخل حسابَ العرض.
+  /// «جرّب كزائر»: يدخل حسابَ عرض الروضة مباشرةً — لا لوحةَ اختيار مسار، ولا
+  /// يظهر الصفُّ الرابع للزائر.
   Future<void> _guest() async {
     final service = widget.authService;
     if (service == null) return;
     StudentSoundService.instance.playTap();
-    final track = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      // ‏على التابلت والأيباد لا تمتدّ اللوحةُ بعرض الشاشة كلِّها.
-      constraints: const BoxConstraints(maxWidth: 560),
-      builder: (context) => const DemoTrackSheet(),
-    );
-    if (track == null || !mounted) return;
+    const track = guestTrack;
     setState(() {
       _isLoading = true;
       _errorMessage = null;

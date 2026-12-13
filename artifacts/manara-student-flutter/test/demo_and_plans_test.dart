@@ -145,6 +145,10 @@ void main() {
     }
     expect(find.byKey(const ValueKey('demo-get-account')), findsNothing);
     expect(find.text(tr('demo.getAccount')), findsNothing);
+    // ‏لا مستوى ولا XP ولا جواهر للزائر.
+    expect(find.text(tr('home.level')), findsNothing);
+    expect(find.text(tr('home.gem')), findsNothing);
+    expect(find.text('XP'), findsNothing);
     final meeting = find.byKey(const ValueKey('portal-tile-portal.meeting'));
     await tester.ensureVisible(meeting);
     await tester.tap(meeting);

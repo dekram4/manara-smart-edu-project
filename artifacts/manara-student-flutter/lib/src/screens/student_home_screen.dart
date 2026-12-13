@@ -1309,7 +1309,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
                   onPressed: _changeLesson,
                 ),
               )
-            : PreferredSize(
+            // ‏الزائر: لا مستوى ولا XP ولا جواهر — هي أصفارٌ دائماً عنده.
+            : DemoMode.active
+                ? null
+                : PreferredSize(
           preferredSize: const Size.fromHeight(48),
           child: _TopStatsBar(
             stats: _gamification,

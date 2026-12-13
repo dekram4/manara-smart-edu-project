@@ -418,7 +418,14 @@ class _AcademicSelectionScreenState extends State<AcademicSelectionScreen> {
   /// [AcademicSelectionData] getters the original dropdown UI used — the
   /// real hierarchy the teacher configured, each level filtered by what is
   /// picked above it.
-  List<String> get _gradeOptions => _data?.grades ?? const [];
+  List<String> get _gradeOptions {
+    final grades = _data?.grades ?? const <String>[];
+    // ‏الزائر: صفُّه وحده يظهر (روضة منارة المعرفة) — لا تظهر الصفوفُ الأخرى
+    // ‏مقفلةً. وإن لم يُعرف صفُّه بقيت القائمةُ كما هي وأقفالُها.
+    if (!DemoMode.active) return grades;
+    final own = grades.where((grade) => !_gradeLocked(grade)).toList();
+    return own.isEmpty ? grades : own;
+  }
 
   /// مواد صفٍّ ما، محصورةً بما أُسند إلى هذا الطالب.
   ///
