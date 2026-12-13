@@ -127,7 +127,7 @@ void main() {
     });
   });
 
-  testWidgets('الواجهة للزائر: زرٌّ ذهبيّ للحساب الرسمي، و«اللقاء المباشر» يشرح نفسه ولا يُفتح', (tester) async {
+  testWidgets('الواجهة للزائر: بلا زرّ «تفعيل الحساب الرسمي»، و«اللقاء المباشر» يشرح نفسه ولا يُفتح', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -143,7 +143,8 @@ void main() {
     for (var i = 0; i < 60; i++) {
       await tester.pump(const Duration(milliseconds: 120));
     }
-    expect(find.byKey(const ValueKey('demo-get-account')), findsOneWidget);
+    expect(find.byKey(const ValueKey('demo-get-account')), findsNothing);
+    expect(find.text(tr('demo.getAccount')), findsNothing);
     final meeting = find.byKey(const ValueKey('portal-tile-portal.meeting'));
     await tester.ensureVisible(meeting);
     await tester.tap(meeting);
@@ -273,5 +274,27 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('demo-chat-images-closed')), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('بطاقةٌ أخفاها المشرف لا تظهر للزائر', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(DemoMode.resetRules);
+    final profile = demoProfile('grade4');
+    DemoMode.enterFor(profile);
+    DemoMode.applyRules({'hiddenCards': ['chat']});
+    await tester.pumpWidget(MaterialApp(
+      home: StudentHomeScreen(
+        profile: profile,
+        authService: homeAuth,
+        apiBaseUrl: '',
+      ),
+    ));
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 120));
+    }
+    expect(find.byKey(const ValueKey('portal-tile-portal.chat')), findsNothing);
+    expect(find.byKey(const ValueKey('portal-tile-portal.meeting')), findsOneWidget);
   });
 }

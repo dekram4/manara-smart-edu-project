@@ -1364,26 +1364,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
                       key: _headerKey,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // ‏الزائر: زرٌّ ذهبيّ بارزٌ أعلى الواجهة: تفعيلُ الحساب الرسمي
-                        // عبر المشرف — لا باقاتٌ ولا اشتراك.
-                        if (DemoMode.active)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
-                            child: Center(
-                              // ‏يمتدّ حتى ٤٢٠ ويصغر نصُّه على الجوال الضيّق بدل أن يُقصّ.
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 420),
-                                child: DemoGradientButton(
-                                  key: const ValueKey('demo-get-account'),
-                                  label: tr('demo.getAccount'),
-                                  icon: Icons.support_agent_rounded,
-                                  shimmer: true,
-                                  height: 52,
-                                  onPressed: _contactAdmin,
-                                ),
-                              ),
-                            ),
-                          ),
                         // ‏شريطُ الترحيب: اسمُ الطالب وصفُّه، ثم المسارُ ثم البطاقات.
                         Padding(
                           padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
