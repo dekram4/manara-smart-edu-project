@@ -197,7 +197,7 @@ const TeacherCertificates: React.FC<TeacherCertificatesProps> = ({ teacherId, te
       alert(`تم إصدار شهادة ${issueType === 'excellence' ? 'تفوق' : issueType === 'appreciation' ? 'شكر' : 'مشاركة'} مسبقاً للطالب ${issueStudent.name} في نفس المادة والفصل.`);
       return;
     }
-    const chosen = issueScoreId
+    const chosen = issueScoreId && issueType === 'excellence'
       ? getSubjectResults(issueStudent.id, issueSubject, issueGrade).find(q => q.id === issueScoreId)
       : undefined;
     setIssueModalOpen(false);
@@ -472,7 +472,7 @@ const TeacherCertificates: React.FC<TeacherCertificatesProps> = ({ teacherId, te
                   {getTermsForSubject(issueGrade, issueSubject).map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </label>
-              {issueSubject && (() => {
+              {issueSubject && issueType === 'excellence' && (() => {
                 const results = getSubjectResults(issueStudent.id, issueSubject, issueGrade);
                 const average = getTeacherSubjectAverage(issueStudent.id, issueSubject, issueGrade);
                 return (

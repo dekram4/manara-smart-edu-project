@@ -60,21 +60,19 @@ const certificateMessage = (cert: CertificateRecord): SafeHtml => {
   // ‏«بالصف [الصف]»: أسماءُ الصفوف تبدأ بكلمة «الصف» فلا تتكرّر.
   const grade = html`<b>${(cert.grade || '—').replace(/^الصف\s+/, '')}</b>`;
   const subject = html`<b>${cert.subject}</b>`;
-  // ‏الدرجةُ في كل الأنواع: ما اختاره المعلم من درجات الطالب، أو متوسّطه.
-  // ‏وشهادةُ الشكر والمشاركة بلا درجةٍ (صفر) تبقى بلا سطر الدرجة.
+  // ‏الدرجةُ في شهادة التفوّق وحدها: ما اختاره المعلم من درجات الطالب، أو متوسّطه.
   const hasAverage = typeof cert.average === 'number' && Number.isFinite(cert.average);
   const scoreSource = cert.scoreLabel ? html`في <b>${cert.scoreLabel}</b>` : html`في اختبار المادة`;
-  const score = (always: boolean) =>
-    hasAverage && (always || cert.average > 0)
-      ? html`، حيث حقق نسبة <b>${Math.round(cert.average)}%</b> ${scoreSource}`
-      : '';
+  const score = hasAverage
+    ? html`، حيث حقق نسبة <b>${Math.round(cert.average)}%</b> ${scoreSource}`
+    : '';
   switch (cert.type) {
     case 'excellence':
-      return html`يسعدنا أن نتقدم بخالص الشكر والتقدير للطالب/ـة ${student} بالصف ${grade}، وذلك نظير تفوقه المتميز والملحوظ في مادة ${subject}${score(true)}، متمنين له دوام التقدم والنجاح.`;
+      return html`يسعدنا أن نتقدم بخالص الشكر والتقدير للطالب/ـة ${student} بالصف ${grade}، وذلك نظير تفوقه المتميز والملحوظ في مادة ${subject}${score}، متمنين له دوام التقدم والنجاح.`;
     case 'appreciation':
-      return html`تتقدم إدارة المدرسة بخالص الشكر والتقدير للطالب/ـة ${student} بالصف ${grade}، وذلك تقديراً لجهوده المبذولة وانضباطه المستمر في مادة ${subject}${score(false)}، مع تمنياتنا له بمزيد من التميز.`;
+      return html`تتقدم إدارة المدرسة بخالص الشكر والتقدير للطالب/ـة ${student} بالصف ${grade}، وذلك تقديراً لجهوده المبذولة وانضباطه المستمر في مادة ${subject}، مع تمنياتنا له بمزيد من التميز.`;
     default:
-      return html`تُمنح هذه الشهادة للطالب/ـة ${student} بالصف ${grade}، تقديراً لمشاركته الفعالة وتفاعله الإيجابي في أنشطة مادة ${subject}${score(false)}، مع خالص الشكر والتقدير.`;
+      return html`تُمنح هذه الشهادة للطالب/ـة ${student} بالصف ${grade}، تقديراً لمشاركته الفعالة وتفاعله الإيجابي في أنشطة مادة ${subject}، مع خالص الشكر والتقدير.`;
   }
 };
 
