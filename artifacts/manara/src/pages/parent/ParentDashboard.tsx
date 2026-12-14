@@ -490,7 +490,18 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
       } catch (e) { /* ignore */ }
     }
     if (gradeEnrollments.length === 0) {
-      gradeEnrollments = [{ grade: primaryGrade, enrollments: [{ id: Date.now().toString(), subject: newChild.enrollmentSubject || subjects[0] || '', term: terms[0] || '', unit: units[0] || '' }] }];
+      // كل مواد الصف: لا يُختار منها شيء. والطالب بلا `assignedSubjects`
+      // يرى مواد صفّه كلها (`studentSeesSubject`).
+      const gradeSubjects = availableSubjects.length ? availableSubjects : subjects.slice(0, 1);
+      gradeEnrollments = [{
+        grade: primaryGrade,
+        enrollments: (gradeSubjects.length ? gradeSubjects : ['']).map((subject, index) => ({
+          id: `${Date.now()}-${index}`,
+          subject,
+          term: terms[0] || '',
+          unit: units[0] || '',
+        })),
+      }];
     }
 
     const child: StudentInfo = {
@@ -505,7 +516,7 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
       primaryGrade,
       gradeEnrollments: gradeEnrollments,
       grade: primaryGrade,
-      subject: newChild.enrollmentSubject || gradeEnrollments[0]?.enrollments[0]?.subject || '',
+      subject: gradeEnrollments[0]?.enrollments[0]?.subject || '',
       term: gradeEnrollments[0]?.enrollments[0]?.term || '',
       unit: gradeEnrollments[0]?.enrollments[0]?.unit || '',
       canChangeGrade: false,
@@ -887,15 +898,15 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
               <p className="text-rose-200 font-bold text-xs mt-1">قم بملء بيانات الابن</p>
             </div>
             <div className="dashboard-surface border-rose-100">
-              <form onSubmit={handleAddChild} className="space-y-4 text-right">
+              <form onSubmit={handleAddChild} autoComplete="off" className="space-y-4 text-right">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">الاسم الكامل *</label><input type="text" placeholder="أدخل اسم الابن" value={newChild.name} onChange={e => setNewChild({...newChild, name: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required /></div>
                    <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">جنس الطالب *</label><select value={newChild.gender} onChange={e => setNewChild({...newChild, gender: e.target.value as StudentGender})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required>{STUDENT_GENDER_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.emoji} {option.label}</option>)}</select></div>
-                  <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">اسم المستخدم (اختياري)</label><input type="text" placeholder="مثال: ali123" value={newChild.username} onChange={e => setNewChild({...newChild, username: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" /></div>
-                  <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">رقم الهوية *</label><input type="text" placeholder="رقم الهوية الفريد" value={newChild.studentIdNumber} onChange={e => setNewChild({...newChild, studentIdNumber: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required /></div>
-                  <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">كلمة المرور *</label><input type="password" placeholder="كلمة المرور (6+ رموز)" value={newChild.password} onChange={e => setNewChild({...newChild, password: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required /></div>
+                  <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">اسم المستخدم (اختياري)</label><input type="text" name="child-username" autoComplete="off" placeholder="مثال: ali123" value={newChild.username} onChange={e => setNewChild({...newChild, username: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" /></div>
+                  <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">رقم الهوية *</label><input type="text" name="child-national-id" autoComplete="off" placeholder="رقم الهوية الفريد" value={newChild.studentIdNumber} onChange={e => setNewChild({...newChild, studentIdNumber: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required /></div>
+                  <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">كلمة المرور *</label><input type="password" name="child-new-password" autoComplete="new-password" placeholder="كلمة المرور (6+ رموز)" value={newChild.password} onChange={e => setNewChild({...newChild, password: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required /></div>
                   <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">الصف الأساسي *</label>{lockedGrade ? <div className="w-full p-3 bg-rose-50 rounded-xl border border-rose-200 font-black text-sm text-rose-700">{lockedGrade}</div> : <select value={newChild.primaryGrade} onChange={e => { setNewChild({...newChild, primaryGrade: e.target.value}); const subs = getSubjectsForGrade(e.target.value, parent ? getParentTeacherId(parent, children) : ''); setAvailableSubjects(subs); }} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required><option value="">اختر الصف الأساسي</option>{grades.map((g, i) => <option key={i} value={g}>{g}</option>)}</select>}</div>
-                  <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">المادة *</label><select value={newChild.enrollmentSubject} onChange={e => setNewChild({...newChild, enrollmentSubject: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required><option value="">اختر المادة</option>{availableSubjects.map((s, i) => <option key={i} value={s}>{s}</option>)}</select></div>
+                  <div className="space-y-1 md:col-span-2"><label className="text-xs font-bold text-rose-600 block">المواد</label><div className="w-full p-3 bg-rose-50 rounded-xl border border-rose-200 font-bold text-sm text-rose-700">{(lockedGrade || newChild.primaryGrade) ? (availableSubjects.length ? availableSubjects.join('، ') : 'كل مواد الصف') : 'تظهر بعد اختيار الصف'}</div><p className="text-[11px] font-bold text-slate-500">يُسجَّل الابن في كل مواد الصف تلقائياً.</p></div>
                 </div>
                 <div className="flex gap-3 pt-2">
                   <button type="submit" className="flex-1 bg-rose-500 text-white px-5 py-2.5 rounded-xl font-black text-sm hover:bg-rose-600 shadow-md transition-all">حفظ البيانات</button>
