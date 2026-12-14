@@ -121,6 +121,14 @@ app.use("/api/teacher/chat/image", express.json({ limit: "900kb" }));
 app.use("/api/teacher/chat/file", express.json({ limit: "1600kb" }));
 // ‏«لوحاتي في السحابة»: صورةٌ بسقف ٣٠٠ كيلوبايت وخطواتٌ بسقف ٤٠٠ ألف حرف (`lib/artworks`).
 app.use("/api/student/artworks", express.json({ limit: "1mb" }));
+// حفظُ سجلّات المزامنة (`/api/supabase/<جدول>/upsert`): درسٌ بفيديوهاته ونصّه،
+// أو اختبارٌ بأسئلته، قد يتجاوز وحده حدَّ المئة كيلوبايت. ونسخُ محتوى معلمٍ
+// إلى آخر كان يُردّ كلُّه بـ413 «حجم الطلب أكبر من المسموح». المتصفّح يرسل
+// على دفعات صغيرة، وهذا السقف لسجلٍّ كبير وحده. والمسار يطلب جلسة مشرف أو معلم.
+const syncUpsertJson = express.json({ limit: "2mb" });
+app.use("/api/supabase", (req, res, next) =>
+  req.method === "POST" && /^\/[^/]+\/upsert\/?$/.test(req.path) ? syncUpsertJson(req, res, next) : next(),
+);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

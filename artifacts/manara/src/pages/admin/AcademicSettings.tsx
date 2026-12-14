@@ -9,7 +9,7 @@ import { HierarchicalConfig } from '../../types';
 import { getRecordTeacherId, normalizeScopeValue } from '../../utils/scope';
 import { dedupeHierarchicalConfigs } from '../../utils/academic';
 import { useSyncHydrating } from '../../hooks/useSyncHydrating';
-import { saveKvConfirmed, saveRowsConfirmed } from '../../db/confirmedSave';
+import { chunkByBytes, readRowIds, saveKvConfirmed, saveRowsConfirmed } from '../../db/confirmedSave';
 import { copyAcademicTree, copyOwnedRecords } from '../../utils/copyTeacherSetup';
 import ConfirmDialog, { ConfirmRequest } from '../../components/ConfirmDialog';
 import { Plus as IconPlus, Presentation as IconPresentation, Search as IconSearch } from 'lucide-react';
@@ -982,23 +982,42 @@ const AcademicSettings: React.FC<AcademicSettingsProps> = ({ onUpdate, teacherId
 
       if (copyContent) {
         const grades = copied.map(config => config.grade);
-        const lessons = JSON.parse(localStorage.getItem(STORAGE_KEYS.LESSON_CONFIGS) || '[]');
-        const quizzes = JSON.parse(localStorage.getItem(STORAGE_KEYS.CREATED_QUIZZES) || '[]');
-        const newLessons = copyOwnedRecords(Array.isArray(lessons) ? lessons : [], selectedTeacherId, copyTarget, grades, 'lesson');
-        const newQuizzes = copyOwnedRecords(Array.isArray(quizzes) ? quizzes : [], selectedTeacherId, copyTarget, grades, 'quiz');
-        if (newLessons.length) {
-          localStorage.setItem(STORAGE_KEYS.LESSON_CONFIGS, JSON.stringify([...lessons, ...newLessons]));
-        }
-        if (newQuizzes.length) {
-          localStorage.setItem(STORAGE_KEYS.CREATED_QUIZZES, JSON.stringify([...quizzes, ...newQuizzes]));
-        }
-        const [lessonOutcome, quizOutcome] = await Promise.all([
-          saveRowsConfirmed('lesson_configs', newLessons.map(row => ({ id: String(row.id), data: row }))),
-          saveRowsConfirmed('created_quizzes', newQuizzes.map(row => ({ id: String(row.id), data: row }))),
-        ]);
-        report.push(`ونُسخ معها ${newLessons.length} محتوى درس و${newQuizzes.length} اختبار.`);
-        for (const [label, result] of [['محتوى الدروس', lessonOutcome], ['الاختبارات', quizOutcome]] as const) {
-          if (result.ok === false) report.push(`تعذّر حفظ ${label} على الخادم: ${result.reason}`);
+        const copyTable = async (storageKey: string, table: string, kind: 'lesson' | 'quiz') => {
+          const parsed = JSON.parse(localStorage.getItem(storageKey) || '[]');
+          const local: any[] = Array.isArray(parsed) ? parsed : [];
+          // نسخةٌ سابقة لم تصل إلى الخادم (رُدّت لحجمها) بقيت في هذا المتصفّح
+          // وحده، فكانت تُعدّ موجودةً ولا تُرسل. ما لا يجده الخادم يُرسل الآن.
+          const serverIds = await readRowIds(table);
+          const stranded = serverIds
+            ? local.filter(record =>
+                record?.copiedFrom &&
+                normalizeScopeValue(record.createdBy ?? record.teacher_id) === targetId &&
+                !serverIds.has(String(record.id)))
+            : [];
+          const fresh = copyOwnedRecords(local, selectedTeacherId, copyTarget, grades, kind);
+          const toSend = [...stranded, ...fresh];
+          const result = await saveRowsConfirmed(
+            table,
+            toSend.map(row => ({ id: String(row.id), data: row })),
+          );
+          if (result.ok !== false) {
+            // ثم في المتصفّح على دفعات: كل كتابةٍ تُرسل ما أُضيف فيها وحده.
+            let current = local;
+            for (const batch of chunkByBytes(fresh)) {
+              current = [...current, ...batch];
+              localStorage.setItem(storageKey, JSON.stringify(current));
+            }
+          }
+          return { count: toSend.length, result };
+        };
+        const lessonCopy = await copyTable(STORAGE_KEYS.LESSON_CONFIGS, 'lesson_configs', 'lesson');
+        const quizCopy = await copyTable(STORAGE_KEYS.CREATED_QUIZZES, 'created_quizzes', 'quiz');
+        for (const [label, item] of [['محتوى الدروس', lessonCopy], ['الاختبارات', quizCopy]] as const) {
+          if (item.result.ok === false) {
+            report.push(`تعذّر نسخ ${label} على الخادم: ${item.result.reason}`);
+          } else {
+            report.push(`نُسخ ${item.count} من ${label}.`);
+          }
         }
       }
       report.push(outcome.verified ? 'وحُفظت في قاعدة البيانات.' : 'وأُرسلت، وتعذّر التحقق.');

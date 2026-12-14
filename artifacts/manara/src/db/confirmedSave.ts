@@ -112,14 +112,48 @@ function treePaths(config: any): string[] {
   return paths;
 }
 
+/**
+ * يقسم الصفوف دفعاتٍ لا يتجاوز حجمُ كلٍّ منها [maxBytes] (بترميز UTF-8).
+ * الصفّ الأكبر من الحدّ وحده يُرسل في دفعة وحده.
+ */
+export function chunkByBytes<T>(rows: T[], maxBytes = 60_000): T[][] {
+  const encoder = new TextEncoder();
+  const batches: T[][] = [];
+  let current: T[] = [];
+  let size = 0;
+  for (const row of rows) {
+    const bytes = encoder.encode(JSON.stringify(row)).length;
+    if (current.length && size + bytes > maxBytes) {
+      batches.push(current);
+      current = [];
+      size = 0;
+    }
+    current.push(row);
+    size += bytes;
+  }
+  if (current.length) batches.push(current);
+  return batches;
+}
+
+/** معرّفات الصفوف المحفوظة في جدول، أو `undefined` إن تعذّرت القراءة. */
+export async function readRowIds(table: string): Promise<Set<string> | undefined> {
+  const result = await supabase.from(table).select('id');
+  if (result.error || !Array.isArray(result.data)) return undefined;
+  return new Set(result.data.map(row => String(row?.id)));
+}
+
 /** يحفظ صفوفاً في جدول ثم يقرأ الجدول ليتأكّد من وجودها. */
 export async function saveRowsConfirmed(
   table: string,
   rows: { id: string; data: unknown }[],
 ): Promise<SaveOutcome> {
   if (rows.length === 0) return { ok: true, verified: true };
-  const written = await supabase.from(table).upsert(rows);
-  if (written.error) return { ok: false, reason: describe(written.error) };
+  // على دفعات: طلبٌ واحد بكل الصفوف كان يتجاوز حدَّ حجم الطلب في الخادم
+  // فيُردّ كلُّه (413) — وهو ما أوقف نسخ المحتوى بين المعلمين.
+  for (const batch of chunkByBytes(rows)) {
+    const written = await supabase.from(table).upsert(batch);
+    if (written.error) return { ok: false, reason: describe(written.error) };
+  }
 
   const readBack = await supabase.from(table).select('id,data');
   if (readBack.error) return { ok: true, verified: false };
