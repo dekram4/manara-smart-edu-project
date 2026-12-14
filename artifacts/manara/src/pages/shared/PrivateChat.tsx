@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { STORAGE_KEYS, COLORS } from '../../constants';
-import { getParentTeacherId, getTeacherParents, normalizeScopeValue } from '../../utils/scope';
+import { getTeacherParents } from '../../utils/scope';
+import { supabase } from '../../db/remoteSupabase';
 import { MessageSquareText as IconMessageSquareText, Phone as IconPhone, Presentation as IconPresentation, ShieldCheck as IconShieldCheck, UserRound as IconUserRound, UsersRound as IconUsersRound, X as IconX } from 'lucide-react';
 
 interface Message {
@@ -22,30 +23,65 @@ interface PrivateChatProps {
   onClose: () => void;
 }
 
-const PrivateChat: React.FC<PrivateChatProps> = ({ 
-  currentUserId, 
-  currentUserName, 
-  currentUserRole, 
-  onClose 
+type Contact = { id: string; name: string; role: 'admin' | 'teacher' | 'parent' };
+
+const readLocalMessages = (): Message[] => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.PRIVATE_MESSAGES) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+/** يدمج نسختين من الرسائل بالمعرّف؛ المقروءة في إحداهما مقروءة. */
+const mergeMessages = (...lists: Message[][]): Message[] => {
+  const byId = new Map<string, Message>();
+  lists.flat().forEach(message => {
+    if (!message || !message.id) return;
+    const previous = byId.get(String(message.id));
+    byId.set(String(message.id), previous
+      ? { ...previous, ...message, read: Boolean(previous.read || message.read) }
+      : message);
+  });
+  return Array.from(byId.values());
+};
+
+/**
+ * المعلم طرفُ كل محادثة يدخلها: رسائل المعلم تُختم بمعرّفه (`teacherId`).
+ *
+ * الخادم لا يقبل من المعلم ولا يرسل إليه من جدول الرسائل إلا ما يحمل
+ * معرّفه مالكاً، وكانت الرسائل بلا مالك — فلا تصل رسالة معلمٍ إلى الخادم،
+ * ولا تصله رسالةُ أحدٍ إليه.
+ */
+const teacherPartyOf = (senderId: string, senderRole: string, receiverId: string, receiverRole: string) =>
+  senderRole === 'teacher' ? senderId : receiverRole === 'teacher' ? receiverId : '';
+
+const PrivateChat: React.FC<PrivateChatProps> = ({
+  currentUserId,
+  currentUserName,
+  currentUserRole,
+  onClose
 }) => {
+  const isParent = currentUserRole === 'parent';
   const [messages, setMessages] = useState<Message[]>([]);
+  const [allMessages, setAllMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState('');
-  const [contacts, setContacts] = useState<Array<{id: string, name: string, role: 'admin' | 'teacher' | 'parent'}>>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
   const [selectedContact, setSelectedContact] = useState<{id: string, name: string, role: string} | null>(null);
+  const [chatError, setChatError] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [adminContact, setAdminContact] = useState('');
+  const serverMessages = useRef<Message[]>([]);
 
   useEffect(() => {
-    loadContacts();
-    loadMessages();
     loadAdminContact();
-    
-    const interval = window.setInterval(() => {
-      loadMessages();
-    }, 4000);
-    
+    if (!isParent) loadContacts();
+    void refresh();
+    const interval = window.setInterval(() => { void refresh(); }, 5000);
     return () => window.clearInterval(interval);
-  }, [selectedContact]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedContact?.id]);
 
   useEffect(() => {
     scrollToBottom();
@@ -60,114 +96,148 @@ const PrivateChat: React.FC<PrivateChatProps> = ({
     setAdminContact(settings.adminContactInfo || '');
   };
 
+  const chooseContacts = (list: Contact[]) => {
+    setContacts(list);
+    if (list.length > 0 && !selectedContact) setSelectedContact(list[0]);
+  };
+
   const loadContacts = () => {
-    const contactsList: Array<{id: string, name: string, role: 'admin' | 'teacher' | 'parent'}> = [];
-    
+    const contactsList: Contact[] = [];
     if (currentUserRole === 'admin') {
-      // المشرف يمكنه التواصل مع جميع المعلمين وأولياء الأمور
       const teachers = JSON.parse(localStorage.getItem(STORAGE_KEYS.TEACHERS) || '[]');
       teachers.forEach((teacher: any) => {
         contactsList.push({ id: teacher.id, name: teacher.name, role: 'teacher' });
       });
-      
+    } else if (currentUserRole === 'teacher') {
+      contactsList.push({ id: 'admin', name: 'المشرف', role: 'admin' });
+      // المعلم يتواصل مع أولياء الأمور الذين أنشأهم هو فقط
       const parents = JSON.parse(localStorage.getItem(STORAGE_KEYS.PARENTS) || '[]');
-      parents.forEach((parent: any) => {
+      getTeacherParents(parents, currentUserId).forEach((parent: any) => {
         contactsList.push({ id: parent.id, name: parent.name, role: 'parent' });
       });
-    } else {
-      // دائماً يمكن التواصل مع المشرف (للمعلمين وأولياء الأمور)
-      contactsList.push({ id: 'admin', name: 'المشرف', role: 'admin' });
+    }
+    chooseContacts(contactsList);
+  };
 
-      if (currentUserRole === 'parent') {
-        // ولي الأمر يمكنه التواصل فقط مع المعلم الذي أنشأه
-        const parents = JSON.parse(localStorage.getItem(STORAGE_KEYS.PARENTS) || '[]');
-        const myParent = parents.find((p: any) => p.id === currentUserId);
-        const students = JSON.parse(localStorage.getItem(STORAGE_KEYS.STUDENTS) || '[]');
-        const parentTeacherId = myParent ? getParentTeacherId(myParent, students) : '';
-        if (parentTeacherId) {
-          const teachers = JSON.parse(localStorage.getItem(STORAGE_KEYS.TEACHERS) || '[]');
-          const teacher = teachers.find((t: any) =>
-            normalizeScopeValue(t.id) === parentTeacherId,
-          );
-          if (teacher) {
-            contactsList.push({ id: teacher.id, name: teacher.name, role: 'teacher' });
-          }
+  /**
+   * الرسائل من الخادم مباشرةً، كل بضع ثوانٍ.
+   *
+   * لا تحديثَ دوريّاً للمزامنة، فكانت الرسالة الجديدة لا تظهر للطرف الآخر
+   * حتى يعيد تحميل الصفحة. وولي الأمر يقرأ ويكتب عبر مساراته في الخادم:
+   * لا يقرأ جدول الرسائل ولا المعلمين، ومعلّمه وحده طرفُ دردشته.
+   */
+  const refresh = async () => {
+    try {
+      if (isParent) {
+        const response = await fetch('/api/parent/chat', { credentials: 'same-origin' });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          setChatError(result?.error || 'تعذّر تحميل الدردشة');
+          return;
         }
-      } else if (currentUserRole === 'teacher') {
-        // المعلم يمكنه التواصل مع أولياء أمور أنشأهم هو فقط
-        const parents = JSON.parse(localStorage.getItem(STORAGE_KEYS.PARENTS) || '[]');
-        const myParents = getTeacherParents(parents, currentUserId);
-        myParents.forEach((parent: any) => {
-          contactsList.push({ id: parent.id, name: parent.name, role: 'parent' });
-        });
+        setChatError(result?.teacher ? '' : 'لا يوجد معلم مرتبط بحسابك بعد.');
+        chooseContacts(result?.teacher ? [{ id: String(result.teacher.id), name: String(result.teacher.name), role: 'teacher' }] : []);
+        serverMessages.current = Array.isArray(result?.messages) ? result.messages : [];
+      } else {
+        const result = await supabase.from('private_messages').select('id,data');
+        if (!result.error && Array.isArray(result.data)) {
+          serverMessages.current = result.data
+            .map((row: any) => row?.data)
+            .filter((message: any) => message && typeof message === 'object');
+        }
       }
+    } catch {
+      // بلا شبكة: تبقى آخر نسخة.
     }
-
-    setContacts(contactsList);
-    if (contactsList.length > 0 && !selectedContact) {
-      setSelectedContact(contactsList[0]);
-    }
+    showConversation();
   };
 
-  const loadMessages = () => {
-    if (!selectedContact) return;
+  const showConversation = () => {
+    const combined = isParent
+      ? serverMessages.current
+      : mergeMessages(serverMessages.current, readLocalMessages());
+    setAllMessages(combined);
+    const contact = selectedContact;
+    if (!contact) {
+      setMessages([]);
+      return;
+    }
+    const conversation = combined
+      .filter(msg =>
+        (msg.senderId === currentUserId && msg.receiverId === contact.id) ||
+        (msg.senderId === contact.id && msg.receiverId === currentUserId))
+      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    setMessages(conversation);
 
-    const allMessages: Message[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.PRIVATE_MESSAGES) || '[]');
-    
-    // تصفية الرسائل بين المستخدم الحالي والشخص المختار فقط
-    const conversationMessages = allMessages.filter(msg => 
-      (msg.senderId === currentUserId && msg.receiverId === selectedContact.id) ||
-      (msg.senderId === selectedContact.id && msg.receiverId === currentUserId)
-    );
-
-    // ترتيب حسب الوقت
-    conversationMessages.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
-
-    setMessages(conversationMessages);
-
-    // تحديث حالة القراءة
-    const updatedMessages = allMessages.map(msg => {
-      if (msg.receiverId === currentUserId && msg.senderId === selectedContact.id && !msg.read) {
-        return { ...msg, read: true };
-      }
-      return msg;
-    });
-    localStorage.setItem(STORAGE_KEYS.PRIVATE_MESSAGES, JSON.stringify(updatedMessages));
+    const unread = conversation.filter(msg => msg.receiverId === currentUserId && !msg.read);
+    if (!unread.length) return;
+    if (isParent) {
+      void fetch('/api/parent/chat/read', { method: 'POST', credentials: 'same-origin' });
+      return;
+    }
+    // المقروءة تُكتب في التخزين فتُرسلها المزامنة؛ ومعها مالكُها المعلم.
+    const readIds = new Set(unread.map(msg => String(msg.id)));
+    const marked = unread.map(msg => ({
+      ...msg,
+      read: true,
+      teacherId: (msg as any).teacherId || teacherPartyOf(msg.senderId, msg.senderRole, currentUserId, currentUserRole),
+    }));
+    const local = readLocalMessages().filter(msg => !readIds.has(String(msg.id)));
+    localStorage.setItem(STORAGE_KEYS.PRIVATE_MESSAGES, JSON.stringify([...local, ...marked]));
   };
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMessage.trim() || !selectedContact) return;
+    const text = newMessage.trim();
+    if (!text || !selectedContact) return;
 
-    const allMessages: Message[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.PRIVATE_MESSAGES) || '[]');
-    
-    const message: Message = {
+    if (isParent) {
+      try {
+        const response = await fetch('/api/parent/chat', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          alert(result?.error || 'تعذّر إرسال الرسالة');
+          return;
+        }
+      } catch {
+        alert('تعذّر الاتصال بالخادم. تحقق من الإنترنت ثم حاول مرة أخرى.');
+        return;
+      }
+      setNewMessage('');
+      void refresh();
+      return;
+    }
+
+    const message: Message & { teacherId?: string } = {
       id: Date.now().toString(),
       senderId: currentUserId,
       senderName: currentUserName,
       senderRole: currentUserRole,
       receiverId: selectedContact.id,
       receiverName: selectedContact.name,
-      message: newMessage.trim(),
+      message: text,
       timestamp: new Date().toISOString(),
-      read: false
+      read: false,
     };
+    const teacherId = teacherPartyOf(currentUserId, currentUserRole, selectedContact.id, selectedContact.role);
+    if (teacherId) message.teacherId = teacherId;
 
-    allMessages.push(message);
-    localStorage.setItem(STORAGE_KEYS.PRIVATE_MESSAGES, JSON.stringify(allMessages));
-
+    localStorage.setItem(STORAGE_KEYS.PRIVATE_MESSAGES, JSON.stringify([...readLocalMessages(), message]));
     setNewMessage('');
-    loadMessages();
+    showConversation();
   };
 
-  const getUnreadCount = (contactId: string) => {
-    const allMessages: Message[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.PRIVATE_MESSAGES) || '[]');
-    return allMessages.filter(msg => 
-      msg.senderId === contactId && 
-      msg.receiverId === currentUserId && 
+  const getUnreadCount = (contactId: string) =>
+    allMessages.filter(msg =>
+      msg.senderId === contactId &&
+      msg.receiverId === currentUserId &&
       !msg.read
     ).length;
-  };
 
   const getRoleIcon = (role: string) => {
     switch(role) {
@@ -212,6 +282,9 @@ const PrivateChat: React.FC<PrivateChatProps> = ({
             )}
 
             <div style={styles.contactsList}>
+              {chatError && (
+                <div style={{ padding: '12px', color: '#b91c1c', fontWeight: 700, fontSize: '13px' }}>{chatError}</div>
+              )}
               {contacts.map(contact => {
                 const unreadCount = getUnreadCount(contact.id);
                 return (

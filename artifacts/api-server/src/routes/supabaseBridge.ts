@@ -931,4 +931,131 @@ router.post("/parent/children", async (req: Request, res: Response) => {
   }
 });
 
+// ─────────────────────────────────────────────────────────────────────
+// دردشةُ ولي الأمر مع معلّمه
+// ─────────────────────────────────────────────────────────────────────
+//
+// ولي الأمر لا يقرأ جدول المعلمين ولا جدول الرسائل ولا يكتب فيهما، فكانت
+// دردشتُه لا تعرف معلّمه، وما يكتبه يبقى في متصفّحه وحده. هذه المسارات
+// تخدمه وحده: معلّمُه هو من أنشأه (`createdBy`)، ورسائله تُختم بـ`teacherId`
+// فيقرؤها المعلم ويردّ عليها من مزامنته المعتادة.
+
+type ParentChatContext = {
+  parentId: string;
+  parentName: string;
+  teacherId: string;
+  teacherName: string;
+};
+
+async function parentChatContext(config: SupabaseConfig, parentId: string): Promise<ParentChatContext | null> {
+  const parentRows = asRecords(await rest(config, `parents?select=id,data&id=eq.${encodeURIComponent(parentId)}`));
+  const parent = parentRows[0]?.data && typeof parentRows[0].data === "object"
+    ? parentRows[0].data as Record<string, unknown>
+    : null;
+  if (!parent) return null;
+  const teacherId = stringValue(parent.createdBy);
+  let teacherName = stringValue(parent.createdByName);
+  if (teacherId) {
+    const teacherRows = asRecords(await rest(config, `teachers?select=id,data&id=eq.${encodeURIComponent(teacherId)}`));
+    const teacher = teacherRows[0]?.data && typeof teacherRows[0].data === "object"
+      ? teacherRows[0].data as Record<string, unknown>
+      : null;
+    teacherName = stringValue(teacher?.name) || teacherName || "المعلم";
+  }
+  return { parentId, parentName: stringValue(parent.name) || "ولي الأمر", teacherId, teacherName };
+}
+
+async function parentMessages(config: SupabaseConfig, parentId: string): Promise<Record<string, unknown>[]> {
+  return asRecords(await rest(config, "private_messages?select=id,data"))
+    .map((row) => (row.data && typeof row.data === "object" ? row.data as Record<string, unknown> : {}))
+    .filter((message) => stringValue(message.senderId) === parentId || stringValue(message.receiverId) === parentId);
+}
+
+async function withParentChat(
+  req: Request,
+  res: Response,
+  handle: (config: SupabaseConfig, chat: ParentChatContext) => Promise<void>,
+): Promise<void> {
+  const actor = getReaderActor(req);
+  if (!actor || actor.role !== "parent") {
+    res.status(401).json({ error: "يجب تسجيل الدخول كولي أمر" });
+    return;
+  }
+  const config = getSupabaseConfig();
+  if (!config) {
+    res.status(503).json({ error: "Supabase is not configured on the API server" });
+    return;
+  }
+  try {
+    const chat = await parentChatContext(config, actor.parentId);
+    if (!chat) {
+      res.status(404).json({ error: "حساب ولي الأمر غير موجود" });
+      return;
+    }
+    await handle(config, chat);
+  } catch (error) {
+    logger.error({ err: error, parentId: actor.parentId }, "Parent chat failed");
+    res.status(502).json({ error: "تعذّر الاتصال بالدردشة الآن" });
+  }
+}
+
+router.get("/parent/chat", (req: Request, res: Response) =>
+  withParentChat(req, res, async (config, chat) => {
+    res.json({
+      teacher: chat.teacherId ? { id: chat.teacherId, name: chat.teacherName } : null,
+      messages: await parentMessages(config, chat.parentId),
+    });
+  }));
+
+router.post("/parent/chat", (req: Request, res: Response) =>
+  withParentChat(req, res, async (config, chat) => {
+    const text = stringValue(req.body?.message).slice(0, 2000);
+    if (!text) {
+      res.status(400).json({ error: "الرسالة فارغة" });
+      return;
+    }
+    if (!chat.teacherId) {
+      res.status(409).json({ error: "لا يوجد معلم مرتبط بحسابك" });
+      return;
+    }
+    const now = new Date().toISOString();
+    const message = {
+      id: `pm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      senderId: chat.parentId,
+      senderName: chat.parentName,
+      senderRole: "parent",
+      receiverId: chat.teacherId,
+      receiverName: chat.teacherName,
+      message: text,
+      timestamp: now,
+      read: false,
+      teacherId: chat.teacherId,
+    };
+    await rest(config, "private_messages?on_conflict=id", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify([{ id: message.id, data: message, updated_at: now }]),
+    });
+    res.json({ ok: true, message });
+  }));
+
+router.post("/parent/chat/read", (req: Request, res: Response) =>
+  withParentChat(req, res, async (config, chat) => {
+    const now = new Date().toISOString();
+    const unread = (await parentMessages(config, chat.parentId))
+      .filter((message) => stringValue(message.receiverId) === chat.parentId && message.read !== true);
+    if (unread.length) {
+      await rest(config, "private_messages?on_conflict=id", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify(unread.map((message) => ({
+          id: stringValue(message.id),
+          data: { ...message, read: true },
+          updated_at: now,
+        }))),
+      });
+    }
+    res.json({ ok: true, marked: unread.length });
+  }));
+
 export default router;

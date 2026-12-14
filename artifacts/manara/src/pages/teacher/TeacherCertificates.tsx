@@ -4,7 +4,7 @@ import { StudentInfo, QuizResult, ParentInfo, HierarchicalConfig, CertificateRec
 import { STORAGE_KEYS } from '../../constants';
 import { getRecordTeacherId, getTeacherParents, getTeacherStudents, normalizeScopeValue } from '../../utils/scope';
 import { getQuizResultPercentage } from '../../utils/quizScoring';
-import { normalizeQuizType } from '../../utils/quizTypes';
+import { getQuizTypeLabel, normalizeQuizType } from '../../utils/quizTypes';
 import { Award, Eye, GraduationCap, Pencil, Plus, Star, Trash2, Trophy } from 'lucide-react';
 import { CERTIFICATE_TYPES, certificateDocument, certificateNumber, issuerOf } from '../../utils/officialDocuments';
 import DocumentPreview from '../../components/portal/DocumentPreview';
@@ -45,6 +45,8 @@ const TeacherCertificates: React.FC<TeacherCertificatesProps> = ({ teacherId, te
   const [issueSubject, setIssueSubject] = useState('');
   const [issueTerm, setIssueTerm] = useState('');
   const [issueGrade, setIssueGrade] = useState('');
+  /** درجةٌ يختارها المعلم من نتائج الطالب في المادة؛ الفارغ = المتوسط. */
+  const [issueScoreId, setIssueScoreId] = useState('');
 
   /* edit modal */
   const [editCert, setEditCert] = useState<CertificateRecord | null>(null);
@@ -147,6 +149,7 @@ const TeacherCertificates: React.FC<TeacherCertificatesProps> = ({ teacherId, te
     setIssueGrade('');
     setIssueSubject('');
     setIssueTerm('');
+    setIssueScoreId('');
     setIssueModalOpen(true);
   };
 
@@ -169,6 +172,21 @@ const TeacherCertificates: React.FC<TeacherCertificatesProps> = ({ teacherId, te
     return Array.from(set);
   };
 
+  /** نتائجُ الطالب في المادة — كل أنواع الاختبارات — من الأحدث. */
+  const getSubjectResults = (studentId: string, subject: string, grade?: string) => {
+    const normalizedSubject = normalizeScopeValue(subject);
+    const normalizedGrade = normalizeScopeValue(grade);
+    return allQuizzes
+      .filter(q =>
+        q.studentId === studentId &&
+        normalizeScopeValue(q.subject) === normalizedSubject &&
+        (!normalizedGrade || !q.grade || normalizeScopeValue(q.grade) === normalizedGrade))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  };
+
+  const resultLabel = (quiz: QuizResult) =>
+    quiz.quizTitle?.trim() || `${getQuizTypeLabel(quiz.quizType)}${quiz.unit ? ` — ${quiz.unit}` : ''}`;
+
   const confirmIssue = () => {
     if (!issueStudent || !issueType || !issueGrade || !issueSubject || !issueTerm) {
       alert('الرجاء تحديد الصف والمادة والفصل');
@@ -179,8 +197,14 @@ const TeacherCertificates: React.FC<TeacherCertificatesProps> = ({ teacherId, te
       alert(`تم إصدار شهادة ${issueType === 'excellence' ? 'تفوق' : issueType === 'appreciation' ? 'شكر' : 'مشاركة'} مسبقاً للطالب ${issueStudent.name} في نفس المادة والفصل.`);
       return;
     }
+    const chosen = issueScoreId
+      ? getSubjectResults(issueStudent.id, issueSubject, issueGrade).find(q => q.id === issueScoreId)
+      : undefined;
     setIssueModalOpen(false);
-    doPrintCertificate(issueStudent, issueType, issueGrade, issueSubject, term);
+    doPrintCertificate(
+      issueStudent, issueType, issueGrade, issueSubject, term,
+      chosen ? { value: getQuizResultPercentage(chosen), label: resultLabel(chosen) } : undefined,
+    );
   };
 
   /* ===== Print / Save Certificate ===== */
@@ -189,9 +213,10 @@ const TeacherCertificates: React.FC<TeacherCertificatesProps> = ({ teacherId, te
     type: 'excellence' | 'appreciation' | 'participation',
     grade: string,
     subject: string,
-    term: string
+    term: string,
+    chosenScore?: { value: number; label: string },
   ) => {
-    const average = getTeacherSubjectAverage(student.id, subject, grade);
+    const average = chosenScore ? Math.round(chosenScore.value) : getTeacherSubjectAverage(student.id, subject, grade);
 
     const saved: CertificateRecord[] = JSON.parse(localStorage.getItem(CERT_KEY) || '[]');
     // ‏شهادةُ المشرف تُنسب إلى معلّم الطالب، ويوقّعها المشرف.
@@ -214,6 +239,7 @@ const TeacherCertificates: React.FC<TeacherCertificatesProps> = ({ teacherId, te
       term,
       date: new Date().toISOString(),
       average,
+      ...(chosenScore ? { scoreLabel: chosenScore.label } : {}),
     };
     saved.push(newCertificate);
     localStorage.setItem(CERT_KEY, JSON.stringify(saved));
@@ -427,14 +453,14 @@ const TeacherCertificates: React.FC<TeacherCertificatesProps> = ({ teacherId, te
               </label>
               <label className="flex flex-col gap-1 text-sm font-bold">
                 الصف
-                <select value={issueGrade} onChange={e => { setIssueGrade(e.target.value); setIssueSubject(''); setIssueTerm(''); }} className="rounded-lg border px-3 py-2.5">
+                <select value={issueGrade} onChange={e => { setIssueGrade(e.target.value); setIssueSubject(''); setIssueTerm(''); setIssueScoreId(''); }} className="rounded-lg border px-3 py-2.5">
                   <option value="">اختر الصف</option>
                   {getGradeOptions().map(g => <option key={g} value={g}>{g}</option>)}
                 </select>
               </label>
               <label className="flex flex-col gap-1 text-sm font-bold">
                 المادة
-                <select value={issueSubject} onChange={e => { setIssueSubject(e.target.value); setIssueTerm(''); }} className="rounded-lg border px-3 py-2.5" disabled={!issueGrade}>
+                <select value={issueSubject} onChange={e => { setIssueSubject(e.target.value); setIssueTerm(''); setIssueScoreId(''); }} className="rounded-lg border px-3 py-2.5" disabled={!issueGrade}>
                   <option value="">اختر المادة</option>
                   {getSubjectsForGrade(issueGrade).map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
@@ -446,6 +472,26 @@ const TeacherCertificates: React.FC<TeacherCertificatesProps> = ({ teacherId, te
                   {getTermsForSubject(issueGrade, issueSubject).map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </label>
+              {issueSubject && (() => {
+                const results = getSubjectResults(issueStudent.id, issueSubject, issueGrade);
+                const average = getTeacherSubjectAverage(issueStudent.id, issueSubject, issueGrade);
+                return (
+                  <label className="flex flex-col gap-1 text-sm font-bold">
+                    الدرجة المطبوعة في الشهادة
+                    <select value={issueScoreId} onChange={e => setIssueScoreId(e.target.value)} className="rounded-lg border px-3 py-2.5">
+                      <option value="">متوسط اختبارات المعلم ({average}%)</option>
+                      {results.map(quiz => (
+                        <option key={quiz.id} value={quiz.id}>
+                          {resultLabel(quiz)} — {Math.round(getQuizResultPercentage(quiz))}% — {new Date(quiz.createdAt).toLocaleDateString('ar-SA')}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-xs font-bold text-slate-500">
+                      {results.length ? `للطالب ${results.length} نتيجة في هذه المادة. اختر الدرجة التي تظهر في الشهادة.` : 'لا توجد نتائج اختبارات للطالب في هذه المادة بعد.'}
+                    </span>
+                  </label>
+                );
+              })()}
               <div className="flex flex-wrap gap-2 pt-2">
                 <button type="button" onClick={confirmIssue} className="portal-btn portal-btn-primary">
                   <Award aria-hidden="true" /> إصدار ومعاينة

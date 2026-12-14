@@ -434,6 +434,11 @@ export interface CertificateRecord {
   term: string;
   date: string;
   average: number;
+  /**
+   * من أين جاءت الدرجة المطبوعة: عنوانُ الاختبار الذي اختاره المعلم.
+   * غيابها يعني متوسط اختبارات المعلم في المادة.
+   */
+  scoreLabel?: string;
   note?: string;
   /** من أصدرها: اسمُ المستخدم الذي كان مسجّلاً حين صدرت — معلّماً أو مشرفاً. */
   issuedBy?: string;
