@@ -330,6 +330,11 @@ export interface ParentInfo {
   createdByName?: string; // teacher name
   parentPermissions?: Partial<Permissions['parent']>; // صلاحيات مخصصة يمنحها المعلم لولي الأمر
   permissionPackageId?: string;
+  /**
+   * صفُّ أبناء ولي الأمر، يختاره المعلم عند إنشائه. حين يُضبط يظهر الصفّ
+   * تلقائياً في نموذج «إضافة ابن» عند ولي الأمر ولا يُختار هناك.
+   */
+  defaultGrade?: string;
 }
 
 export interface ChatMessage {

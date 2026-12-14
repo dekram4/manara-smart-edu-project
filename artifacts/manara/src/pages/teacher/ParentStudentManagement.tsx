@@ -54,6 +54,7 @@ const ParentStudentManagement: React.FC<ParentStudentManagementProps> = ({ teach
     phoneNumber: '',
     nationalId: '',
     permissionPackageId: '',
+    defaultGrade: '',
   });
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -201,6 +202,7 @@ const ParentStudentManagement: React.FC<ParentStudentManagementProps> = ({ teach
           nationalId: parentForm.nationalId?.trim() || '',
           password: ensureHashed(parentForm.password || allParents[index].password),
           permissionPackageId: parentForm.permissionPackageId || allParents[index].permissionPackageId || undefined,
+          defaultGrade: parentForm.defaultGrade.trim() || undefined,
         };
       }
     } else {
@@ -219,6 +221,7 @@ const ParentStudentManagement: React.FC<ParentStudentManagementProps> = ({ teach
         createdBy: teacherId, // ربط بالمعلم
         createdByName: teacherName,
         permissionPackageId: parentForm.permissionPackageId || undefined,
+        defaultGrade: parentForm.defaultGrade.trim() || undefined,
       };
       allParents.push(newParent);
     }
@@ -473,6 +476,7 @@ const ParentStudentManagement: React.FC<ParentStudentManagementProps> = ({ teach
       phoneNumber: '',
       nationalId: '',
       permissionPackageId: '',
+      defaultGrade: '',
     });
     setShowParentForm(false);
     setEditingParent(null);
@@ -510,7 +514,7 @@ const ParentStudentManagement: React.FC<ParentStudentManagementProps> = ({ teach
 
   const startEditParent = (parent: ParentInfo) => {
     setEditingParent(parent);
-    setParentForm({ name: parent.name, username: parent.username, password: '', phoneNumber: parent.phoneNumber, nationalId: parent.nationalId || '', permissionPackageId: parent.permissionPackageId || '' });
+    setParentForm({ name: parent.name, username: parent.username, password: '', phoneNumber: parent.phoneNumber, nationalId: parent.nationalId || '', permissionPackageId: parent.permissionPackageId || '', defaultGrade: parent.defaultGrade || '' });
     setShowParentForm(true);
     parentFormView.reveal();
   };
@@ -633,6 +637,20 @@ const ParentStudentManagement: React.FC<ParentStudentManagementProps> = ({ teach
                    <option value="">الصلاحيات العامة الحالية</option>
                    {parentPackages.map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.name}</option>)}
                  </select>
+               </div>
+               <div>
+                 <label className="block text-sm font-bold text-gray-700 mb-2">صف الأبناء</label>
+                 <select
+                   value={parentForm.defaultGrade}
+                   onChange={(e) => setParentForm({ ...parentForm, defaultGrade: e.target.value })}
+                   className="w-full p-3 border-2 border-gray-300 rounded-lg focus:border-blue-500 outline-none"
+                 >
+                   <option value="">بلا صف محدد (يختاره ولي الأمر)</option>
+                   {Array.from(new Set([...grades, parentForm.defaultGrade].filter(Boolean))).map(grade => (
+                     <option key={grade} value={grade}>{grade}</option>
+                   ))}
+                 </select>
+                 <p className="mt-1 text-xs font-bold text-gray-500">يظهر تلقائياً عند ولي الأمر حين يضيف ابناً.</p>
                </div>
             </div>
             <div className="flex gap-3 mt-6">

@@ -280,6 +280,14 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
     return subs.size > 0 ? Array.from(subs) : subjects;
   };
 
+  // صفُّ الأبناء الذي حدّده المعلم لولي الأمر: يظهر في «إضافة ابن» ولا يُختار.
+  const lockedGrade = String(parent?.defaultGrade ?? '').trim();
+  useEffect(() => {
+    if (!lockedGrade) return;
+    setAvailableSubjects(getSubjectsForGrade(lockedGrade, parent ? getParentTeacherId(parent, children) : ''));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedGrade, hierarchicalConfigs, menuType]);
+
   const loadData = () => {
     // ‏بعد خروجٍ صريح لا يُستعاد وليُّ أمرٍ محفوظ — انظر utils/logoutGuard.
     if (isLoggedOut()) {
@@ -288,7 +296,11 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
     }
       const activeUser = readActiveSession<ParentInfo>(STORAGE_KEYS.ACTIVE_PARENT);
     if (activeUser) {
-      setParent(activeUser);
+      // صفُّ الأبناء يُقرأ من سجلّه المحدَّث: الجلسة نسخةٌ من لحظة الدخول، فصفٌّ
+      // حدّده المعلم بعدها لا يظهر فيها.
+      const stored = readStorageArray<ParentInfo>(STORAGE_KEYS.PARENTS)
+        .find(record => String(record?.id) === String(activeUser.id));
+      setParent(stored ? { ...activeUser, defaultGrade: stored.defaultGrade } : activeUser);
       setIsAuthenticated(true);
       const allStudents = readStorageArray<StudentInfo>(STORAGE_KEYS.STUDENTS);
        const myChildren = getParentChildren(allStudents, activeUser);
@@ -437,11 +449,12 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
 
   const handleAddChild = (e: React.FormEvent) => {
     e.preventDefault();
+    const primaryGrade = lockedGrade || newChild.primaryGrade;
     if (!permissions.canCreateStudents) {
       alert('ليس لديك صلاحية إضافة أبناء جدد');
       return;
     }
-    if (!newChild.name || !newChild.password || !newChild.studentIdNumber || !newChild.primaryGrade) {
+    if (!newChild.name || !newChild.password || !newChild.studentIdNumber || !primaryGrade) {
       alert('يرجى ملء الحقول المطلوبة');
       return;
     }
@@ -471,13 +484,13 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
     if (gradeEnrollments.length === 0) {
       try {
         const configs = readStorageArray(STORAGE_KEYS.GRADE_CONFIGS);
-        const found = configs.find((c: any) => c.grade === newChild.primaryGrade);
+        const found = configs.find((c: any) => c.grade === primaryGrade);
         const flattened = flattenGradeConfig(found);
-        if (flattened.length > 0) gradeEnrollments = [{ grade: newChild.primaryGrade, enrollments: flattened }];
+        if (flattened.length > 0) gradeEnrollments = [{ grade: primaryGrade, enrollments: flattened }];
       } catch (e) { /* ignore */ }
     }
     if (gradeEnrollments.length === 0) {
-      gradeEnrollments = [{ grade: newChild.primaryGrade, enrollments: [{ id: Date.now().toString(), subject: newChild.enrollmentSubject || subjects[0] || '', term: terms[0] || '', unit: units[0] || '' }] }];
+      gradeEnrollments = [{ grade: primaryGrade, enrollments: [{ id: Date.now().toString(), subject: newChild.enrollmentSubject || subjects[0] || '', term: terms[0] || '', unit: units[0] || '' }] }];
     }
 
     const child: StudentInfo = {
@@ -489,9 +502,9 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
       parentPhoneNumber: parent?.phoneNumber || '',
       parentId: parent?.id || undefined,
       studentIdNumber: newChild.studentIdNumber,
-      primaryGrade: newChild.primaryGrade,
+      primaryGrade,
       gradeEnrollments: gradeEnrollments,
-      grade: newChild.primaryGrade,
+      grade: primaryGrade,
       subject: newChild.enrollmentSubject || gradeEnrollments[0]?.enrollments[0]?.subject || '',
       term: gradeEnrollments[0]?.enrollments[0]?.term || '',
       unit: gradeEnrollments[0]?.enrollments[0]?.unit || '',
@@ -881,7 +894,7 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
                   <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">اسم المستخدم (اختياري)</label><input type="text" placeholder="مثال: ali123" value={newChild.username} onChange={e => setNewChild({...newChild, username: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" /></div>
                   <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">رقم الهوية *</label><input type="text" placeholder="رقم الهوية الفريد" value={newChild.studentIdNumber} onChange={e => setNewChild({...newChild, studentIdNumber: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required /></div>
                   <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">كلمة المرور *</label><input type="password" placeholder="كلمة المرور (6+ رموز)" value={newChild.password} onChange={e => setNewChild({...newChild, password: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required /></div>
-                  <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">الصف الأساسي *</label><select value={newChild.primaryGrade} onChange={e => { setNewChild({...newChild, primaryGrade: e.target.value}); const subs = getSubjectsForGrade(e.target.value, parent ? getParentTeacherId(parent, children) : ''); setAvailableSubjects(subs); }} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required><option value="">اختر الصف الأساسي</option>{grades.map((g, i) => <option key={i} value={g}>{g}</option>)}</select></div>
+                  <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">الصف الأساسي *</label>{lockedGrade ? <div className="w-full p-3 bg-rose-50 rounded-xl border border-rose-200 font-black text-sm text-rose-700">{lockedGrade}</div> : <select value={newChild.primaryGrade} onChange={e => { setNewChild({...newChild, primaryGrade: e.target.value}); const subs = getSubjectsForGrade(e.target.value, parent ? getParentTeacherId(parent, children) : ''); setAvailableSubjects(subs); }} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required><option value="">اختر الصف الأساسي</option>{grades.map((g, i) => <option key={i} value={g}>{g}</option>)}</select>}</div>
                   <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">المادة *</label><select value={newChild.enrollmentSubject} onChange={e => setNewChild({...newChild, enrollmentSubject: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required><option value="">اختر المادة</option>{availableSubjects.map((s, i) => <option key={i} value={s}>{s}</option>)}</select></div>
                 </div>
                 <div className="flex gap-3 pt-2">
