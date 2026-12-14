@@ -28,8 +28,14 @@ const OWNED_RECORD_KEYS = new Set([
   "smartEdu_videoNotifications",
 ]);
 
-/** مالكو القوالب العامة. */
-const TEMPLATE_OWNERS = new Set(["admin", "supervisor"]);
+/**
+ * مالكو القوالب العامة.
+ *
+ * محجوزةٌ للمشرف: لا تُعدّ ملكاً لمعلمٍ أبداً، حتى لو كان اسمُ دخوله أو اسمُه
+ * «admin». وإلا صارت قوالبُ المشرف كلُّها «له» — تظهر في شجرته الخاصة وتُختم
+ * بمعرّفه، ويحذفها «استبدالٌ» يُنسخ إليه.
+ */
+export const TEMPLATE_OWNERS = new Set(["admin", "supervisor"]);
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -59,7 +65,7 @@ export function ownerOf(record: Record<string, unknown>): string {
 
 const isOwnedBy = (identities: Set<string>) => (record: Record<string, unknown>) => {
   const owner = ownerOf(record);
-  return Boolean(owner) && identities.has(owner);
+  return Boolean(owner) && !TEMPLATE_OWNERS.has(owner) && identities.has(owner);
 };
 
 function unique(values: string[]): string[] {

@@ -9,7 +9,8 @@ import { HierarchicalConfig } from '../../types';
 import { getRecordTeacherId, normalizeScopeValue } from '../../utils/scope';
 import { dedupeHierarchicalConfigs } from '../../utils/academic';
 import { useSyncHydrating } from '../../hooks/useSyncHydrating';
-import { saveKvConfirmed } from '../../db/confirmedSave';
+import { saveKvConfirmed, saveRowsConfirmed } from '../../db/confirmedSave';
+import { copyAcademicTree, copyOwnedRecords } from '../../utils/copyTeacherSetup';
 import ConfirmDialog, { ConfirmRequest } from '../../components/ConfirmDialog';
 import { Plus as IconPlus, Presentation as IconPresentation, Search as IconSearch } from 'lucide-react';
 
@@ -73,6 +74,8 @@ const AcademicSettings: React.FC<AcademicSettingsProps> = ({ onUpdate, teacherId
   const [copyTargetId, setCopyTargetId] = useState('');
   const [copyMode, setCopyMode] = useState<'replace' | 'merge'>('merge');
   const [copyBusy, setCopyBusy] = useState(false);
+  // ومعها المحتوى المربوط بالشجرة: محتوى الدروس والاختبارات.
+  const [copyContent, setCopyContent] = useState(false);
 
   // دالة للحصول على المعلمين الذين لديهم إعدادات أكاديمية
   const getTeachersWithSettings = () => {
@@ -935,12 +938,12 @@ const AcademicSettings: React.FC<AcademicSettingsProps> = ({ onUpdate, teacherId
   };
 
   /**
-   * ينسخ شجرة المعلم المعروض إلى معلم آخر.
+   * ينسخ شجرة المعلم المعروض إلى معلم آخر، ومعها — إن اختير — محتوى
+   * الدروس والاختبارات المربوطة بها.
    *
-   * النسخ يغيّر المالك: كل إعداد منسوخ يُكتب باسم المعلم المستهدف، فيراه
-   * هو وطلابه — فالطالب لا يرى إلا إعدادات معلمه. و«الدمج» يمرّ على
-   * `dedupeHierarchicalConfigs`، فالصف الموجود عند الاثنين يتّحد بمواده
-   * وفصوله ووحداته ودروسه بدل أن يتكرّر.
+   * كل نسخة تُكتب باسم المعلم المستهدف في كل حقول المالك (`copyAcademicTree`)،
+   * فيراها هو وطلابه. و«الدمج» يوحّد الصف الموجود عند الاثنين بمواده وفصوله
+   * ووحداته ودروسه، و«الاستبدال» يحذف شجرة المستهدف وحده.
    */
   const copySettingsToTeacher = async () => {
     const sourceId = normalizeScopeValue(selectedTeacherId);
@@ -957,43 +960,53 @@ const AcademicSettings: React.FC<AcademicSettingsProps> = ({ onUpdate, teacherId
       const all: HierarchicalConfig[] = JSON.parse(
         localStorage.getItem(STORAGE_KEYS.HIERARCHICAL_CONFIGS) || '[]',
       );
-      const source = all.filter(config => ownerOf(config) === sourceId);
-      if (source.length === 0) {
+      if (!all.some(config => ownerOf(config) === sourceId)) {
         alert('لا توجد إعدادات لنسخها.');
         return;
       }
       const sourceName = teachers.find(
         teacher => normalizeScopeValue(teacher.id) === sourceId,
       )?.name || 'معلم';
+      const copyTarget = { id: String(target.id), name: String(target.name || '') };
 
-      const copies: HierarchicalConfig[] = source.map(config => ({
-        ...JSON.parse(JSON.stringify(config)),
-        createdBy: target.id,
-        createdByName: target.name,
-        createdByAdmin: true,
-        copiedFrom: selectedTeacherId,
-        copiedFromName: sourceName,
-        createdAt: new Date().toISOString(),
-      }));
-
-      const others = all.filter(config => ownerOf(config) !== targetId);
-      const targetExisting = copyMode === 'merge'
-        ? all.filter(config => ownerOf(config) === targetId)
-        : [];
-      const next = dedupeHierarchicalConfigs([...others, ...targetExisting, ...copies]);
-
+      const { next, copied } = copyAcademicTree(all, selectedTeacherId, copyTarget, copyMode, sourceName);
       localStorage.setItem(STORAGE_KEYS.HIERARCHICAL_CONFIGS, JSON.stringify(next));
       const outcome = await saveKvConfirmed(STORAGE_KEYS.HIERARCHICAL_CONFIGS, next);
       if (outcome.ok === false) {
         alert(`نُسخت محلياً ولم تُحفظ على الخادم: ${outcome.reason}`);
-      } else {
-        alert(
-          `نُسخت ${copies.length} إعداداً إلى «${target.name}»` +
-            (outcome.verified ? ' وحُفظت في قاعدة البيانات.' : ' وأُرسلت، وتعذّر التحقق.'),
-        );
+        return;
       }
+      const report = [
+        `نُسخت ${copied.length} ${copied.length === 1 ? 'صفّ' : 'صفوف'} بكامل موادها وفصولها ووحداتها ودروسها إلى «${target.name}».`,
+      ];
+
+      if (copyContent) {
+        const grades = copied.map(config => config.grade);
+        const lessons = JSON.parse(localStorage.getItem(STORAGE_KEYS.LESSON_CONFIGS) || '[]');
+        const quizzes = JSON.parse(localStorage.getItem(STORAGE_KEYS.CREATED_QUIZZES) || '[]');
+        const newLessons = copyOwnedRecords(Array.isArray(lessons) ? lessons : [], selectedTeacherId, copyTarget, grades, 'lesson');
+        const newQuizzes = copyOwnedRecords(Array.isArray(quizzes) ? quizzes : [], selectedTeacherId, copyTarget, grades, 'quiz');
+        if (newLessons.length) {
+          localStorage.setItem(STORAGE_KEYS.LESSON_CONFIGS, JSON.stringify([...lessons, ...newLessons]));
+        }
+        if (newQuizzes.length) {
+          localStorage.setItem(STORAGE_KEYS.CREATED_QUIZZES, JSON.stringify([...quizzes, ...newQuizzes]));
+        }
+        const [lessonOutcome, quizOutcome] = await Promise.all([
+          saveRowsConfirmed('lesson_configs', newLessons.map(row => ({ id: String(row.id), data: row }))),
+          saveRowsConfirmed('created_quizzes', newQuizzes.map(row => ({ id: String(row.id), data: row }))),
+        ]);
+        report.push(`ونُسخ معها ${newLessons.length} محتوى درس و${newQuizzes.length} اختبار.`);
+        for (const [label, result] of [['محتوى الدروس', lessonOutcome], ['الاختبارات', quizOutcome]] as const) {
+          if (result.ok === false) report.push(`تعذّر حفظ ${label} على الخادم: ${result.reason}`);
+        }
+      }
+      report.push(outcome.verified ? 'وحُفظت في قاعدة البيانات.' : 'وأُرسلت، وتعذّر التحقق.');
+      alert(report.join('\n'));
+
       setCopyOpen(false);
       setCopyTargetId('');
+      setCopyContent(false);
       loadSettings();
       onUpdate();
     } finally {
@@ -1144,6 +1157,19 @@ const AcademicSettings: React.FC<AcademicSettingsProps> = ({ onUpdate, teacherId
               />
               <span>
                 <strong>استبدال</strong> — تُحذف شجرته الحالية وتحلّ هذه محلّها.
+              </span>
+            </label>
+
+            <label style={styles.copyLabel}>المحتوى</label>
+            <label style={styles.copyChoice}>
+              <input
+                type="checkbox"
+                checked={copyContent}
+                onChange={event => setCopyContent(event.target.checked)}
+              />
+              <span>
+                <strong>انسخ أيضاً المحتوى التابع لهذه الإعدادات</strong> — محتوى الدروس (فيديو الشرح،
+                المعلم الافتراضي، اللقاء المباشر، نص الدرس) والاختبارات، نسخةً مستقلة باسم المعلم المستهدف.
               </span>
             </label>
 

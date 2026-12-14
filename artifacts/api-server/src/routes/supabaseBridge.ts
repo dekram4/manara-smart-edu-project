@@ -11,7 +11,7 @@ import {
 } from "../lib/challengeBank";
 import { generateChallengeBank } from "../lib/geminiBank";
 import { refreshDuelDomainQuestions } from "../lib/duelDomainJob";
-import { canonicalTeacherConfigs, scopeKvForTeacher } from "../lib/teacherScope";
+import { TEMPLATE_OWNERS, canonicalTeacherConfigs, scopeKvForTeacher } from "../lib/teacherScope";
 import { keepLoginStats } from "../lib/studentLogins";
 
 const router = Router();
@@ -256,6 +256,9 @@ async function teacherIdentities(
     for (const name of mine) {
       if (!others.has(name)) identities.add(name);
     }
+    // «admin» و«supervisor» مالكا قوالب المشرف: معلمٌ اسمُ دخوله «admin»
+    // كان يُعدّ مالكاً لها كلِّها، فتُدمج في شجرته ويحذفها نسخُ «استبدال» إليه.
+    for (const reserved of TEMPLATE_OWNERS) identities.delete(reserved);
   } catch (error) {
     // تعذّرت القراءة: يبقى المعرّف وحده. الحفظ يمضي، وأسوأ ما يقع أن
     // يبقى سجلٌّ باسم قديم كما كان قبل اليوم — لا أن يُفقد عمل أحد.

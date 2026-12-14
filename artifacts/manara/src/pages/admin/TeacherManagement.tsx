@@ -61,6 +61,13 @@ const TeacherManagement: React.FC<TeacherManagementProps> = ({ onUpdate }) => {
       return;
     }
 
+    // «admin» و«supervisor» يُكتبان مالكاً على قوالب المشرف العامة. ومعلمٌ
+    // باسم دخولٍ منهما كان الخادم يعدّه مالكاً لتلك القوالب كلها.
+    if (['admin', 'supervisor'].includes(formData.username.trim().toLowerCase())) {
+      alert(`اسم المستخدم «${formData.username.trim()}» محجوز للمشرف. اختر اسم مستخدم آخر للمعلم.`);
+      return;
+    }
+
     // التحقق من عدم تكرار اسم المستخدم
     const existingTeacher = teachers.find(t => t.username === formData.username && t.id !== editingTeacher?.id);
     if (existingTeacher) {

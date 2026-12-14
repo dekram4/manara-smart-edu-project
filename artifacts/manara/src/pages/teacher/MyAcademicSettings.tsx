@@ -6,6 +6,7 @@ import AcademicTreeViewer, { GradeNode, SubjectNode, TermNode, UnitNode, LessonN
   from '../../components/AcademicTreeViewer';
 import { HierarchicalConfig, TeacherInfo, TeacherPermissions } from '../../types';
 import { getRecordTeacherId, normalizeScopeValue } from '../../utils/scope';
+import { stampOwner } from '../../utils/copyTeacherSetup';
 import { getTeacherPermissionDetails } from '../../permissions';
 import { dedupeHierarchicalConfigs } from '../../utils/academic';
 import { useSyncHydrating } from '../../hooks/useSyncHydrating';
@@ -696,10 +697,10 @@ const MyAcademicSettings: React.FC<MyAcademicSettingsProps> = ({ teacher: teache
     const allConfigs = JSON.parse(localStorage.getItem(STORAGE_KEYS.HIERARCHICAL_CONFIGS) || '[]');
     
     // نسخ الإعداد
+    // كل حقول المالك تُكتب باسم المعلم (`stampOwner`): قالبٌ يحمل
+    // `teacher_id` للمشرف كانت نسخته تبقى للمشرف رغم تغيير `createdBy`.
     const copiedConfig: HierarchicalConfig = {
-      ...JSON.parse(JSON.stringify(config)), // Deep copy
-      createdBy: teacherId,
-      createdByName: teacherName,
+      ...stampOwner(JSON.parse(JSON.stringify(config)), { id: teacherId, name: teacherName || '' }),
       createdAt: new Date().toISOString(),
       copiedFrom: config.createdBy,
       copiedFromName: config.createdByName
