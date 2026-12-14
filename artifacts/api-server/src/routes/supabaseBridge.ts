@@ -822,4 +822,113 @@ router.post("/supabase/:table/delete", async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * وليُّ الأمر يضيف ابناً.
+ *
+ * ولي الأمر لا يكتب في جداول المزامنة أبداً (`getContentActor` لا يعرفه)،
+ * فكان الابن الذي يضيفه يُحفظ في متصفّحه وحده، ثم يمحوه أوّلُ تحميلٍ من
+ * الخادم — فلا يظهر اسمه، ولا يستطيع الدخول. هذا المسار وحده يكتب له،
+ * وما يُكتب يقرّره الخادم: الابن مربوطٌ بولي الأمر هذا وبمعلّمه، وبصفّه
+ * الذي حدّده المعلم إن وُجد. ولا يُقبل من الجسد إلا بيانات الابن.
+ */
+router.post("/parent/children", async (req: Request, res: Response) => {
+  const actor = getReaderActor(req);
+  if (!actor || actor.role !== "parent") {
+    res.status(401).json({ error: "يجب تسجيل الدخول كولي أمر" });
+    return;
+  }
+  const config = getSupabaseConfig();
+  if (!config) {
+    res.status(503).json({ error: "Supabase is not configured on the API server" });
+    return;
+  }
+  const body = (req.body?.child && typeof req.body.child === "object" ? req.body.child : {}) as Record<string, unknown>;
+  const name = stringValue(body.name).slice(0, 120);
+  const studentIdNumber = stringValue(body.studentIdNumber).slice(0, 40);
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!name || !studentIdNumber || !password) {
+    res.status(400).json({ error: "الاسم ورقم الهوية وكلمة المرور مطلوبة" });
+    return;
+  }
+  try {
+    const parentRows = asRecords(await rest(config, `parents?select=id,data&id=eq.${encodeURIComponent(actor.parentId)}`));
+    const parent = (parentRows[0]?.data && typeof parentRows[0].data === "object"
+      ? parentRows[0].data
+      : null) as Record<string, unknown> | null;
+    if (!parent) {
+      res.status(404).json({ error: "حساب ولي الأمر غير موجود" });
+      return;
+    }
+    const permissions = (parent.parentPermissions && typeof parent.parentPermissions === "object"
+      ? parent.parentPermissions
+      : {}) as Record<string, unknown>;
+    if (permissions.canCreateStudents === false) {
+      res.status(403).json({ error: "ليس لديك صلاحية إضافة أبناء جدد" });
+      return;
+    }
+
+    const students = asRecords(await rest(config, "students?select=id,data"));
+    const dataOf = (row: Record<string, unknown>) =>
+      (row.data && typeof row.data === "object" ? row.data : {}) as Record<string, unknown>;
+    const username = stringValue(body.username).slice(0, 80) || `stu_${studentIdNumber}`;
+    if (students.some((row) => stringValue(dataOf(row).studentIdNumber) === studentIdNumber)) {
+      res.status(409).json({ error: "رقم الهوية موجود بالفعل" });
+      return;
+    }
+    if (students.some((row) => stringValue(dataOf(row).username).toLowerCase() === username.toLowerCase())) {
+      res.status(409).json({ error: "اسم المستخدم موجود بالفعل" });
+      return;
+    }
+    const maxStudents = Number(permissions.maxStudents);
+    const current = students.filter((row) => stringValue(dataOf(row).parentId) === actor.parentId).length;
+    if (Number.isFinite(maxStudents) && maxStudents > 0 && current >= maxStudents) {
+      res.status(403).json({ error: `وصلت إلى الحد الأقصى المسموح به (${maxStudents}) من الأبناء` });
+      return;
+    }
+
+    const lockedGrade = stringValue(parent.defaultGrade);
+    const grade = lockedGrade || stringValue(body.primaryGrade);
+    if (!grade) {
+      res.status(400).json({ error: "الصف مطلوب" });
+      return;
+    }
+    const teacherId = stringValue(parent.createdBy);
+    const now = new Date().toISOString();
+    const id = `${Date.now()}`;
+    const enrollments = Array.isArray(body.gradeEnrollments) ? body.gradeEnrollments : [];
+    const gradeEnrollments = enrollments
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+      .map((item) => ({ ...item, grade }));
+    const child: Record<string, unknown> = {
+      id,
+      name,
+      gender: body.gender === "female" ? "female" : "male",
+      username,
+      password: passwordToStore(password, null),
+      studentIdNumber,
+      parentId: actor.parentId,
+      parentPhoneNumber: stringValue(parent.phoneNumber),
+      primaryGrade: grade,
+      grade,
+      gradeEnrollments,
+      subject: stringValue(body.subject),
+      term: stringValue(body.term),
+      unit: stringValue(body.unit),
+      canChangeGrade: false,
+      createdAt: now,
+      lastActivity: now,
+      ...(teacherId ? { teacherId, createdBy: teacherId } : {}),
+    };
+    await rest(config, "students?on_conflict=id", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify([{ id, data: child, updated_at: now }]),
+    });
+    res.json({ ok: true, student: withoutSecrets(child) });
+  } catch (error) {
+    logger.error({ err: error, parentId: actor.parentId }, "Parent failed to add a child");
+    res.status(502).json({ error: "تعذّر حفظ الابن على الخادم. حاول مرة أخرى." });
+  }
+});
+
 export default router;

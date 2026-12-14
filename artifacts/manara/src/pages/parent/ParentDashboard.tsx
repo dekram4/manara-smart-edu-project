@@ -447,8 +447,10 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
     alert('تم حفظ تعديلات الحساب بنجاح');
   };
 
-  const handleAddChild = (e: React.FormEvent) => {
+  const addingChild = useRef(false);
+  const handleAddChild = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (addingChild.current) return;
     const primaryGrade = lockedGrade || newChild.primaryGrade;
     if (!permissions.canCreateStudents) {
       alert('ليس لديك صلاحية إضافة أبناء جدد');
@@ -468,14 +470,8 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
       alert(`وصلت إلى الحد الأقصى المسموح به (${permissions.maxStudents}) من الأبناء`);
       return;
     }
-    if (studentsList.some((s: any) => s.studentIdNumber === newChild.studentIdNumber)) {
-      alert('رقم الهوية موجود بالفعل');
-      return;
-    }
-    if (newChild.username && studentsList.some((s: any) => s.username === newChild.username)) {
-      alert('اسم المستخدم موجود بالفعل');
-      return;
-    }
+    // تكرار رقم الهوية واسم المستخدم يفحصه الخادم: نسخة المتصفّح قد تحمل
+    // ابناً لم يصل إليه قط (قبل مسار الحفظ)، فكانت ترفض إعادة إضافته.
 
     const parentTeacherId = parent
       ? getParentTeacherId(parent, studentsList)
@@ -528,10 +524,35 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
        } : {}),
     };
 
-    const updatedStudents = [...studentsList, child];
+    // ولي الأمر لا يكتب في جداول المزامنة، فكان الابن يبقى في هذا المتصفّح
+    // وحده ثم يمحوه أوّلُ تحميلٍ من الخادم. يُحفظ الآن عبر مساره في الخادم،
+    // والخادم يربطه بولي الأمر وبمعلّمه وبصفّه.
+    addingChild.current = true;
+    let savedChild: StudentInfo;
+    try {
+      const response = await fetch('/api/parent/children', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ child }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result?.student) {
+        alert(result?.error || 'تعذّر حفظ الابن على الخادم. حاول مرة أخرى.');
+        return;
+      }
+      savedChild = result.student as StudentInfo;
+    } catch {
+      alert('تعذّر الاتصال بالخادم. تحقق من الإنترنت ثم حاول مرة أخرى.');
+      return;
+    } finally {
+      addingChild.current = false;
+    }
+
+    const updatedStudents = [...studentsList.filter(s => s.studentIdNumber !== savedChild.studentIdNumber), savedChild];
     localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(updatedStudents));
     const parentsList = readStorageArray<ParentInfo>(STORAGE_KEYS.PARENTS);
-    const updatedParents = parentsList.map((p: ParentInfo) => p.id === parent?.id ? { ...p, children: [...(p.children || []), child] } : p);
+    const updatedParents = parentsList.map((p: ParentInfo) => p.id === parent?.id ? { ...p, children: [...(p.children || []), savedChild] } : p);
     localStorage.setItem(STORAGE_KEYS.PARENTS, JSON.stringify(updatedParents));
     const refreshedParent = updatedParents.find((p: ParentInfo) => p.id === parent?.id);
     if (refreshedParent) {
@@ -904,7 +925,7 @@ const ParentDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
                    <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">جنس الطالب *</label><select value={newChild.gender} onChange={e => setNewChild({...newChild, gender: e.target.value as StudentGender})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required>{STUDENT_GENDER_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.emoji} {option.label}</option>)}</select></div>
                   <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">اسم المستخدم (اختياري)</label><input type="text" name="child-username" autoComplete="off" placeholder="مثال: ali123" value={newChild.username} onChange={e => setNewChild({...newChild, username: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" /></div>
                   <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">رقم الهوية *</label><input type="text" name="child-national-id" autoComplete="off" placeholder="رقم الهوية الفريد" value={newChild.studentIdNumber} onChange={e => setNewChild({...newChild, studentIdNumber: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required /></div>
-                  <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">كلمة المرور *</label><input type="password" name="child-new-password" autoComplete="new-password" placeholder="كلمة المرور (6+ رموز)" value={newChild.password} onChange={e => setNewChild({...newChild, password: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required /></div>
+                  <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">كلمة المرور *</label><input type="text" name="child-secret" autoComplete="off" spellCheck={false} style={{ WebkitTextSecurity: 'disc' } as React.CSSProperties} placeholder="كلمة المرور (6+ رموز)" value={newChild.password} onChange={e => setNewChild({...newChild, password: e.target.value})} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required /></div>
                   <div className="space-y-1"><label className="text-xs font-bold text-rose-600 block">الصف الأساسي *</label>{lockedGrade ? <div className="w-full p-3 bg-rose-50 rounded-xl border border-rose-200 font-black text-sm text-rose-700">{lockedGrade}</div> : <select value={newChild.primaryGrade} onChange={e => { setNewChild({...newChild, primaryGrade: e.target.value}); const subs = getSubjectsForGrade(e.target.value, parent ? getParentTeacherId(parent, children) : ''); setAvailableSubjects(subs); }} className="w-full p-3 bg-white rounded-xl border border-rose-200 focus:border-rose-400 focus:ring-4 focus:ring-rose-100 outline-none font-bold text-sm transition-all" required><option value="">اختر الصف الأساسي</option>{grades.map((g, i) => <option key={i} value={g}>{g}</option>)}</select>}</div>
                   <div className="space-y-1 md:col-span-2"><label className="text-xs font-bold text-rose-600 block">المواد</label><div className="w-full p-3 bg-rose-50 rounded-xl border border-rose-200 font-bold text-sm text-rose-700">{(lockedGrade || newChild.primaryGrade) ? (availableSubjects.length ? availableSubjects.join('، ') : 'كل مواد الصف') : 'تظهر بعد اختيار الصف'}</div><p className="text-[11px] font-bold text-slate-500">يُسجَّل الابن في كل مواد الصف تلقائياً.</p></div>
                 </div>
