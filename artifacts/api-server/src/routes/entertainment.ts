@@ -315,4 +315,53 @@ router.get(
   },
 );
 
+/**
+ * ينسخ ألعاب معلّمٍ إلى معلّمٍ آخر — يُستدعى من «نسخ الإعدادات الأكاديمية»
+ * حين يُطلب نسخُ المحتوى. اللعبة مُسندةٌ إلى معلّمٍ واحد، فتُنشأ للمستهدف
+ * لعبةٌ جديدةٌ بالعنوان والرابط نفسيهما (والأساسيةُ المُسندة للمصدر كذلك،
+ * برابط وكيلها)، وما عنده بالرابط نفسه لا يتكرّر.
+ */
+router.post("/entertainment/copy", writeLimit, requireAdmin, async (req: Request, res: Response) => {
+  const config = requireStore(res);
+  if (!config) return;
+  const sourceId = text(req.body?.sourceTeacherId);
+  const targetId = text(req.body?.targetTeacherId);
+  if (!sourceId || !targetId || sourceId === targetId) {
+    res.status(400).json({ error: "حدّد معلماً مصدراً ومعلماً مستهدفاً مختلفين" });
+    return;
+  }
+  try {
+    const [{ games }, teachers] = await Promise.all([loadGames(config), listTeachers(config)]);
+    const all = allGames(games);
+    const sourceIdentities = await teacherIdentities(config, sourceId);
+    sourceIdentities.delete("admin");
+    sourceIdentities.delete("supervisor");
+    const owner = (game: EntertainmentGame) => text(game.teacherId).toLowerCase();
+    const taken = new Set(all.filter((game) => owner(game) === targetId.toLowerCase()).map((game) => game.embedUrl));
+    const now = new Date().toISOString();
+    let copied = 0;
+    for (const game of all.filter((item) => owner(item) && sourceIdentities.has(owner(item)))) {
+      if (taken.has(game.embedUrl)) continue;
+      const built = buildGame(
+        {
+          title: game.title,
+          description: game.description,
+          embedUrl: game.embedUrl,
+          teacherId: targetId,
+          isActive: game.isActive,
+        },
+        { newId: () => crypto.randomUUID(), now, teachers },
+      );
+      if (!built.ok) continue;
+      await saveGame(config, built.game);
+      taken.add(game.embedUrl);
+      copied += 1;
+    }
+    res.json({ ok: true, copied });
+  } catch (error) {
+    logger.error({ err: error }, "[entertainment] copy failed");
+    res.status(502).json({ error: "تعذّر نسخ الألعاب" });
+  }
+});
+
 export default router;

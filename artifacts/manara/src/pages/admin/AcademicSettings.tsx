@@ -1012,6 +1012,26 @@ const AcademicSettings: React.FC<AcademicSettingsProps> = ({ onUpdate, teacherId
         };
         const lessonCopy = await copyTable(STORAGE_KEYS.LESSON_CONFIGS, 'lesson_configs', 'lesson');
         const quizCopy = await copyTable(STORAGE_KEYS.CREATED_QUIZZES, 'created_quizzes', 'quiz');
+        // سينما منارة وألعاب عالم الترفيه: يُسندان إلى معلّمٍ واحد في الخادم،
+        // فتُنسخ للمستهدف هناك.
+        const copyOnServer = async (url: string, label: string) => {
+          try {
+            const response = await fetch(url, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sourceTeacherId: selectedTeacherId, targetTeacherId: String(target.id) }),
+            });
+            const result = await response.json().catch(() => ({}));
+            report.push(response.ok
+              ? `نُسخ ${Number(result?.copied) || 0} من ${label}.`
+              : `تعذّر نسخ ${label}: ${result?.error || response.status}`);
+          } catch {
+            report.push(`تعذّر نسخ ${label}: لا اتصال بالخادم.`);
+          }
+        };
+        await copyOnServer('/api/cinema/videos/copy', 'فيديوهات سينما منارة');
+        await copyOnServer('/api/entertainment/copy', 'ألعاب عالم الترفيه');
         for (const [label, item] of [['محتوى الدروس', lessonCopy], ['الاختبارات', quizCopy]] as const) {
           if (item.result.ok === false) {
             report.push(`تعذّر نسخ ${label} على الخادم: ${item.result.reason}`);
@@ -1188,7 +1208,7 @@ const AcademicSettings: React.FC<AcademicSettingsProps> = ({ onUpdate, teacherId
               />
               <span>
                 <strong>انسخ أيضاً المحتوى التابع لهذه الإعدادات</strong> — محتوى الدروس (فيديو الشرح،
-                المعلم الافتراضي، اللقاء المباشر، نص الدرس) والاختبارات، نسخةً مستقلة باسم المعلم المستهدف.
+                المعلم الافتراضي، اللقاء المباشر، نص الدرس) والاختبارات وسينما منارة وألعاب عالم الترفيه، نسخةً مستقلة باسم المعلم المستهدف.
               </span>
             </label>
 

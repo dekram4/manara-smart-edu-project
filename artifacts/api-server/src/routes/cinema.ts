@@ -12,6 +12,7 @@ import {
   fromLegacyRecord,
   fromTableRow,
   isManagedBy,
+  scopeKey,
   isVisibleToStudent,
   mergeCinemaVideos,
   publicCinemaVideo,
@@ -334,5 +335,70 @@ router.get(
     }
   },
 );
+
+/**
+ * ينسخ فيديوهات سينما معلّمٍ إلى معلّمٍ آخر — للمشرف وحده.
+ *
+ * يُستدعى من «نسخ الإعدادات الأكاديمية» حين يُطلب نسخُ المحتوى: الفيديو
+ * يُسند إلى معلّمٍ واحد ويراه طلابُه، فكان المعلم المنسوخُ إليه بلا سينما.
+ * كل نسخة فيديوٌ جديدٌ بمعرّفه، وما عند المستهدف بالرابط والصفّ نفسيهما لا يتكرّر.
+ */
+router.post("/cinema/videos/copy", cinemaWriteLimit, async (req: Request, res: Response) => {
+  const actor = getContentActor(req);
+  if (!actor || actor.role !== "admin") {
+    res.status(401).json({ error: "نسخ السينما للمشرف وحده" });
+    return;
+  }
+  const config = storeConfig();
+  if (!config) {
+    res.status(503).json({ error: "Supabase غير مُعدّ على الخادم" });
+    return;
+  }
+  const sourceId = text(req.body?.sourceTeacherId);
+  const targetId = text(req.body?.targetTeacherId);
+  if (!sourceId || !targetId || scopeKey(sourceId) === scopeKey(targetId)) {
+    res.status(400).json({ error: "حدّد معلماً مصدراً ومعلماً مستهدفاً مختلفين" });
+    return;
+  }
+  try {
+    const teachers = await listTeachers(config);
+    const target = teachers.find((teacher) => teacher.id === targetId);
+    if (!target) {
+      res.status(404).json({ error: "المعلم المستهدف غير موجود" });
+      return;
+    }
+    const sourceIdentities = await teacherIdentities(config, sourceId);
+    sourceIdentities.delete("admin");
+    sourceIdentities.delete("supervisor");
+    const { videos } = await loadCinemaVideos(config);
+    const key = (video: CinemaVideo) => `${video.embedUrl}|${scopeKey(video.gradeId)}`;
+    const taken = new Set(videos.filter((video) => scopeKey(video.teacherId) === scopeKey(target.id)).map(key));
+    let copied = 0;
+    for (const video of videos.filter((item) => sourceIdentities.has(scopeKey(item.teacherId)))) {
+      if (taken.has(key(video))) continue;
+      const built = buildCinemaVideo(
+        {
+          title: video.title,
+          embedUrl: video.embedUrl,
+          sourceType: video.sourceType,
+          description: video.description,
+          gradeId: video.gradeId,
+          teacherId: target.id,
+          teacherName: target.name,
+        },
+        { role: "admin" },
+        { newId: () => crypto.randomUUID() },
+      );
+      if (!built.ok) continue;
+      await saveCinemaVideo(config, built.video);
+      taken.add(key(video));
+      copied += 1;
+    }
+    res.json({ ok: true, copied });
+  } catch (error) {
+    logger.error({ err: error }, "[cinema] copy failed");
+    res.status(502).json({ error: "تعذّر نسخ فيديوهات السينما", detail: failureDetail(error) });
+  }
+});
 
 export default router;
