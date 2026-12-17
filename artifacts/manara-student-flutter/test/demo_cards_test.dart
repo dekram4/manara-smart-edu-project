@@ -49,7 +49,7 @@ DemoCatalogData _catalog({List<Map<String, dynamic>> videos = const []}) => Demo
       hierarchy: [
         {
           'grade': _kg,
-          'teacherId': 'teacher_dawood',
+          'teacherId': DemoCatalog.guestTeacherId,
           'subjects': [
             for (final s in ['القرآن الكريم', 'القاعدة النورانية', 'الحروف العربية', 'الأرقام الإنجليزية', 'الثقافة العامة'])
               {
@@ -68,7 +68,7 @@ DemoCatalogData _catalog({List<Map<String, dynamic>> videos = const []}) => Demo
         for (final (i, s) in ['القرآن الكريم', 'القاعدة النورانية', 'الحروف العربية', 'الأرقام الإنجليزية', 'الثقافة العامة'].indexed)
           {
             'id': 'r$i',
-            'data': {'grade': _kg, 'subject': s, 'term': 'الفصل الأول', 'unit': 'الوحدة', 'lesson': 'درس $s', 'teacherId': 'teacher_dawood'},
+            'data': {'grade': _kg, 'subject': s, 'term': 'الفصل الأول', 'unit': 'الوحدة', 'lesson': 'درس $s', 'teacherId': DemoCatalog.guestTeacherId},
           },
       ],
       videos: videos,
@@ -112,7 +112,7 @@ void main() {
   test('سينما الزائر: رفُّ الحساب الرسمي، أو المدمجُ إن خلا', () async {
     final data = _catalog(videos: [
       for (var i = 0; i < 5; i++)
-        {'id': 'v$i', 'title': 'فيديو $i', 'url': 'https://example.com/v$i.mp4', 'grade': _kg, 'teacherId': 'teacher_dawood'},
+        {'id': 'v$i', 'title': 'فيديو $i', 'url': 'https://example.com/v$i.mp4', 'grade': _kg, 'teacherId': DemoCatalog.guestTeacherId},
       {'id': 'other', 'title': 'لغيره', 'url': 'https://example.com/o.mp4', 'grade': _kg, 'teacherId': 'someone'},
     ]);
     final guest = DemoContent.profile('kg', grade: data.grade, teacherId: data.owner);

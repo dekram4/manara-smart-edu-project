@@ -56,7 +56,7 @@ final _hierarchy = [
   _config('teacher_small', _kg, {
     'مادة صغيرة': {'وحدة': ['درس']},
   }),
-  _config('teacher_dawood', _kg, {
+  _config(DemoCatalog.guestTeacherId, _kg, {
     'القرآن الكريم': {
       'جزء عم': ['سورة الفاتحة', 'سورة الناس', 'سورة الفلق'],
     },
@@ -74,8 +74,8 @@ final _hierarchy = [
 ];
 
 final _rows = [
-  _lesson('l1', 'teacher_dawood', 'القاعدة النورانية', 'القاعدة النورانية', 'الدرس الأول: الحروف المفردة'),
-  _lesson('l2', 'teacher_dawood', 'القرآن الكريم', 'جزء عم', 'سورة الفاتحة'),
+  _lesson('l1', DemoCatalog.guestTeacherId, 'القاعدة النورانية', 'القاعدة النورانية', 'الدرس الأول: الحروف المفردة'),
+  _lesson('l2', DemoCatalog.guestTeacherId, 'القرآن الكريم', 'جزء عم', 'سورة الفاتحة'),
   _lesson('lx', 'teacher_small', 'مادة صغيرة', 'وحدة', 'درس'),
 ];
 
@@ -92,7 +92,7 @@ final _quizzes = [
       'unit': 'القاعدة النورانية',
       'lesson': 'الدرس الأول: الحروف المفردة',
       'lessonId': 'l1',
-      'teacherId': 'teacher_dawood',
+      'teacherId': DemoCatalog.guestTeacherId,
       'questions': [
         for (var i = 0; i < 4; i++)
           {'id': 'x$i', 'question': 'سؤال $i', 'options': ['أ', 'ب', 'ج'], 'correctAnswer': 'ب'},
@@ -110,7 +110,7 @@ void main() {
 
   test('يُختار مدخلُ الروضة الرسمي: أكبرُ شجرةٍ لمعلّم، لا قالبُ المشرف', () {
     final data = DemoCatalog.build(track: 'kg', hierarchy: _hierarchy, lessonRows: _rows, quizRows: _quizzes)!;
-    expect(data.owner, 'teacher_dawood');
+    expect(data.owner, DemoCatalog.guestTeacherId);
     expect(data.grade, _kg);
     expect(data.lessonRows.map((r) => r['id']), ['l1', 'l2']);
     final g4 = DemoCatalog.build(track: 'grade4', hierarchy: _hierarchy, lessonRows: _rows)!;
@@ -149,6 +149,11 @@ void main() {
     expect(data.videos.every((v) => v['teacher_id'] == dawood), isTrue);
   });
 
+  test('بلا منهجٍ لداود: لا يُعرض منهجُ معلّمٍ آخر للروضة أبداً', () {
+    final other = _config('teacher_copy', _kg, {'أ': {'1': ['x']}});
+    expect(DemoCatalog.build(track: 'kg', hierarchy: [other]), isNull);
+  });
+
   test('شجرةُ الزائر هي شجرةُ طالب الروضة الرسمي حرفاً بحرف — ومنها «القاعدة النورانية»', () async {
     final data = DemoCatalog.build(track: 'kg', hierarchy: _hierarchy, lessonRows: _rows, quizRows: _quizzes)!;
     DemoCatalog.current = data;
@@ -158,7 +163,7 @@ void main() {
     final service = StudentContentService(SupabaseClient(_deadServer, 'k'), baseUrl: _deadServer);
     final selection = await service.fetchAcademicSelectionData(guest);
 
-    const official = StudentProfile(id: 's1', username: 'u', name: 'n', role: 'student', grade: _kg, teacherId: 'teacher_dawood');
+    const official = StudentProfile(id: 's1', username: 'u', name: 'n', role: 'student', grade: _kg, teacherId: DemoCatalog.guestTeacherId);
     final expected = StudentContentService.academicPaths(
       hierarchyValue: _hierarchy,
       hierarchyUnavailable: false,
@@ -196,7 +201,7 @@ void main() {
     final auth = StudentAuthService(SupabaseClient(_deadServer, 'k'), apiBaseUrl: _deadServer);
     final profile = await auth.signInDemo('kg');
     expect(profile.grade, _kg);
-    expect(profile.teacherId, 'teacher_dawood');
+    expect(profile.teacherId, DemoCatalog.guestTeacherId);
     expect(profile.isDemo, isTrue);
     auth.client.auth.stopAutoRefresh();
   });

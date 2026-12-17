@@ -8,8 +8,8 @@
 /// نفسِه الذي يمرّ فيه الحسابُ الرسمي ([StudentContentService]).
 ///
 /// ‏والمعلّمُ الذي يُعرض منهجُه: [DemoCatalog.guestTeacherId] (داود سيد اكرام)
-/// دائماً، فما يضيفه في «إدارة المحتوى» يظهر للزائر. وإن لم يكن له منهجٌ لصفّ
-/// الزائر: صاحبُ أكبر شجرةٍ لهذا الصف.
+/// دائماً، فما يضيفه في «إدارة المحتوى» يظهر للزائر — لا يُعرض منهجُ معلّمٍ
+/// آخر للروضة أبداً. (والصفُّ الرابع، المخفيُّ عن الزائر: صاحبُ أكبر شجرة.)
 ///
 /// ‏ولا يرى الزائرُ خطأَ خادم: تُحفظ آخرُ نسخةٍ على الجهاز فيدخل بها فوراً
 /// وتتجدّد في الخلفية، وإن لم تصل نسخةٌ قطّ (أوّلُ دخولٍ بلا إنترنت) بقي
@@ -205,7 +205,10 @@ abstract final class DemoCatalog {
       if (score.containsKey(owner) && matchesTrack(_text(data['grade']), track)) score[owner] = score[owner]! + 1;
     }
     if (score.isEmpty) return null;
+    // ‏الروضة: داود وحده، بلا بديلٍ من معلّمٍ آخر — ولو كان عنده نسخةٌ من منهجه
+    // ‏(«روضة الابداع» نسخةٌ منسوخة). وإن غاب منهجُه عُرض المنهجُ المدمج.
     final preferred = _norm(guestTeacherId);
+    if (track != 'grade4' && !score.containsKey(preferred)) return null;
     final best = score.containsKey(preferred)
         ? preferred
         : score.entries.reduce((a, b) => b.value > a.value ? b : a).key;
