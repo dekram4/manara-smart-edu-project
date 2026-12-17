@@ -7,8 +7,9 @@
 /// و`created_quizzes`، وكلُّها مقروءةٌ بالمفتاح العام — ويمرّرها في المسار
 /// نفسِه الذي يمرّ فيه الحسابُ الرسمي ([StudentContentService]).
 ///
-/// ‏والمعلّمُ الذي يُعرض منهجُه: صاحبُ أكبر شجرةٍ لصفّ الزائر — مدخلُ الروضة
-/// الرسمي، أو مدخلُ الصف الرابع.
+/// ‏والمعلّمُ الذي يُعرض منهجُه: [DemoCatalog.guestTeacherId] (داود سيد اكرام)
+/// دائماً، فما يضيفه في «إدارة المحتوى» يظهر للزائر. وإن لم يكن له منهجٌ لصفّ
+/// الزائر: صاحبُ أكبر شجرةٍ لهذا الصف.
 ///
 /// ‏ولا يرى الزائرُ خطأَ خادم: تُحفظ آخرُ نسخةٍ على الجهاز فيدخل بها فوراً
 /// وتتجدّد في الخلفية، وإن لم تصل نسخةٌ قطّ (أوّلُ دخولٍ بلا إنترنت) بقي
@@ -98,8 +99,12 @@ abstract final class DemoCatalog {
   /// منهجُ الزائر الحالي، أو `null` فيُعرض [DemoContent].
   static DemoCatalogData? current;
 
+  /// معلّمُ الزائر: منهجُه ودروسُه وفيديوهاتُ سينماه هي ما يراه الزائر.
+  static const guestTeacherId = 'teacher_1792324373418';
+
   static const _timeout = Duration(seconds: 8);
-  static String _cacheKey(String track) => 'demo.catalog.v2.$track';
+  // ‏v3: كانت النسخةُ المحفوظة منهجَ معلّمٍ آخر («أكبر منهج»)؛ لا يُعرض بعد اليوم.
+  static String _cacheKey(String track) => 'demo.catalog.v3.$track';
 
   /// يحمّل منهجَ [track]: من النسخة المحفوظة فوراً (وتتجدّد في الخلفية)،
   /// وإلا من الخادم. وإن تعذّر الاثنان بقي `null`.
@@ -128,6 +133,8 @@ abstract final class DemoCatalog {
       _kv(client, 'smartEdu_deletedQuizzes').catchError((Object _) => null),
       _kv(client, 'smartEdu_videos').catchError((Object _) => null),
       _kv(client, 'smartEdu_deletedVideos').catchError((Object _) => null),
+      // ‏فيديوهاتُ «فيديوهاتي» الجديدة: جدولُ السينما، مقروءٌ بالمفتاح العام.
+      client.from('cinema_videos').select().limit(500).then<Object?>((rows) => rows, onError: (Object _) => null),
     ]).timeout(_timeout);
     final data = build(
       track: track,
@@ -138,6 +145,7 @@ abstract final class DemoCatalog {
       deletedQuizIds: results[4],
       videos: results[5],
       deletedVideoIds: results[6],
+      cinemaRows: results[7],
     );
     if (data == null) return null;
     // ‏جلسةُ الزائر ما زالت على المسار نفسه: تُعرض النسخةُ الجديدة من الطلب التالي.
@@ -176,6 +184,7 @@ abstract final class DemoCatalog {
     Object? deletedQuizIds,
     Object? videos,
     Object? deletedVideoIds,
+    Object? cinemaRows,
   }) {
     final configs = [for (final c in _list(hierarchy)) if (c is Map) Map<String, dynamic>.from(c)];
     final rows = _maps(lessonRows);
@@ -196,9 +205,18 @@ abstract final class DemoCatalog {
       if (score.containsKey(owner) && matchesTrack(_text(data['grade']), track)) score[owner] = score[owner]! + 1;
     }
     if (score.isEmpty) return null;
-    final best = score.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+    final preferred = _norm(guestTeacherId);
+    final best = score.containsKey(preferred)
+        ? preferred
+        : score.entries.reduce((a, b) => b.value > a.value ? b : a).key;
     final owner = _owner(configs.firstWhere((c) => _norm(_owner(c)) == best));
     final grade = gradeOf[best]!;
+
+    // ‏أسماءُ المعلّم كما تُكتب في سجلّاته («داود سيد اكرام»).
+    final names = {
+      for (final c in configs)
+        if (_norm(_owner(c)) == best && _text(c['createdByName']).isNotEmpty) _norm(c['createdByName']),
+    };
 
     bool mine(Map<String, dynamic> data) {
       final o = _norm(_owner(data));
@@ -215,7 +233,13 @@ abstract final class DemoCatalog {
       quizRows: [for (final r in _maps(quizRows)) if (mine(_map(r['data']))) r],
       legacyQuestions: [for (final q in _maps(legacyQuestions)) if (mine(q)) q],
       deletedQuizIds: [for (final id in _list(deletedQuizIds)) if (_text(id).isNotEmpty) _text(id)],
-      videos: [for (final v in _maps(videos)) if (mine(v)) v],
+      videos: [
+        // ‏جدولُ السينما يحفظ المعلّمَ باسمه أو بمعرّفه: يُقبل الاثنان، ويُكتب
+        // ‏بمعرّف المعلّم ليمرّ في قاعدة السينما نفسِها التي يمرّ بها الرفُّ القديم.
+        for (final v in _maps(cinemaRows))
+          if (_ownsVideo(v, best, names)) _cinemaRow(v, owner),
+        for (final v in _maps(videos)) if (mine(v)) v,
+      ],
       deletedVideoIds: [for (final id in _list(deletedVideoIds)) if (_text(id).isNotEmpty) _text(id)],
     );
   }
@@ -274,6 +298,25 @@ abstract final class DemoCatalog {
         },
       ],
     });
+  }
+
+  /// فيديو من جدول السينما لمعلّم الزائر (بمعرّفه أو باسمه) أو للمشرف.
+  static bool _ownsVideo(Map<String, dynamic> row, String owner, Set<String> names) {
+    final by = _norm(row['teacher_id'] ?? row['teacherId'] ?? row['created_by']);
+    return by.isNotEmpty && (by == owner || names.contains(by) || _isStaff(by));
+  }
+
+  /// صفُّ جدول السينما بشكل الرفّ القديم (`smartEdu_videos`).
+  static Map<String, dynamic> _cinemaRow(Map<String, dynamic> row, String owner) {
+    final url = [row['embed_url'], row['url'], row['file_path']].map(_text).firstWhere((u) => u.isNotEmpty, orElse: () => '');
+    return {
+      'id': _text(row['id']),
+      'url': url,
+      'title': _text(row['title']),
+      'description': row['description'],
+      'teacher_id': owner,
+      'gradeId': _text(row['grade_id'] ?? row['grade']),
+    };
   }
 
   static int _unitCount(Map<String, dynamic> config) {

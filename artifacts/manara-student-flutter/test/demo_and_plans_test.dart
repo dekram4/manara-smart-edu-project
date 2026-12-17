@@ -91,21 +91,21 @@ void main() {
       expect(DemoMode.track, DemoTrack.kg);
     });
 
-    test('داخل البطاقات: سؤالان، ومقطعٌ واحد، و«المقلاع»، والفاتحة', () {
+    test('داخل البطاقات: كلُّ الأسئلة والمقاطع والألعاب والسور مفتوحة', () {
       DemoMode.enterFor(demoProfile('grade4'));
-      expect(DemoMode.limit([1, 2, 3, 4], DemoMode.quizQuestions), [1, 2]);
+      expect(DemoMode.limit([1, 2, 3, 4], DemoMode.quizQuestions), [1, 2, 3, 4]);
       expect(DemoMode.allowsSegment(0), isTrue);
-      expect(DemoMode.allowsSegment(1), isFalse);
+      expect(DemoMode.allowsSegment(1), isTrue);
       expect(DemoMode.allowsStudyGame('slingshot'), isTrue);
-      expect(DemoMode.allowsStudyGame('train'), isFalse);
+      expect(DemoMode.allowsStudyGame('train'), isTrue);
       expect(DemoMode.allowsSurah('سورة الفاتحة'), isTrue);
-      expect(DemoMode.allowsSurah('سورة الإخلاص'), isFalse);
+      expect(DemoMode.allowsSurah('سورة الإخلاص'), isTrue);
     });
 
     test('الروضة: كلُّ المواد؛ والحسابُ الحقيقيّ بلا قيود', () {
       DemoMode.enterFor(demoProfile('kg'));
       expect(DemoMode.allowsTracing(3), isTrue);
-      expect(DemoMode.allowsTracing(4), isFalse);
+      expect(DemoMode.allowsTracing(4), isTrue);
       DemoMode.enterFor(const StudentProfile(id: 's', username: 'u', name: 'n', role: 'student'));
       expect(DemoMode.active, isFalse);
       expect(DemoMode.limit([1, 2, 3], 1), [1, 2, 3]);
@@ -127,7 +127,7 @@ void main() {
     });
   });
 
-  testWidgets('الواجهة للزائر: بلا زرّ «تفعيل الحساب الرسمي»، و«اللقاء المباشر» يشرح نفسه ولا يُفتح', (tester) async {
+  testWidgets('الواجهة للزائر: بلا زرّ «تفعيل الحساب الرسمي»، و«اللقاء المباشر» يُفتح بلا رسالة قفل', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -155,8 +155,8 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 120));
     }
-    expect(find.byKey(const ValueKey('demo-teaser-meeting')), findsOneWidget);
-    expect(find.text(tr('demo.teaser.meeting')), findsOneWidget);
+    expect(find.byKey(const ValueKey('demo-teaser-meeting')), findsNothing);
+    expect(find.byKey(const ValueKey('demo-locked')), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -242,7 +242,7 @@ void main() {
     expect(find.text(tr('plans.form.familyMin')), findsOneWidget);
   });
 
-  testWidgets('دردشةُ الزائر: رسالتان كتابيتان وصوتيتان مع «منار»، والصورُ مغلقة', (tester) async {
+  testWidgets('دردشةُ الزائر: رسائلُ كتابيةٌ وصوتيةٌ بلا حدّ مع «منار»، والصورُ مغلقة', (tester) async {
     tester.view.physicalSize = const Size(500, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -259,11 +259,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('demo-chat-send')));
       await tester.pump(const Duration(seconds: 1));
     }
-    expect(state.textsSent, 2);
-    expect(find.text(tr('demo.chat.textLimit')), findsOneWidget);
-    // ‏تُغلق رسالةُ الحدّ قبل الميكروفون.
-    ScaffoldMessenger.of(tester.element(find.byType(DemoChatScreen))).hideCurrentSnackBar();
-    await tester.pump(const Duration(seconds: 1));
+    expect(state.textsSent, 3);
+    expect(find.text(tr('demo.chat.textLimit')), findsNothing);
+    expect(find.byKey(const ValueKey('demo-chat-quota')), findsNothing);
 
     for (var i = 0; i < 3; i++) {
       await tester.tap(find.byKey(const ValueKey('demo-chat-voice')));
@@ -271,8 +269,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('demo-chat-voice')));
       await tester.pump(const Duration(seconds: 1));
     }
-    expect(state.voicesSent, 2);
-    expect(state.messageCount, 1 + 4 + 4, reason: 'كلُّ رسالةٍ يردّ عليها منار');
+    expect(state.voicesSent, 3);
+    expect(state.messageCount, 1 + 6 + 6, reason: 'كلُّ رسالةٍ يردّ عليها منار');
 
     await tester.tap(find.byKey(const ValueKey('demo-chat-image')));
     await tester.pump();

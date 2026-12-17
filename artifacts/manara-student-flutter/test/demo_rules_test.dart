@@ -10,15 +10,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   tearDown(DemoMode.resetRules);
 
-  test('الأرقام الافتراضية كما كانت قبل التعديل', () {
+  test('لا قفلَ على الزائر: كلُّ شيءٍ مفتوح افتراضياً', () {
     DemoMode.resetRules();
-    expect(DemoMode.tracingItems, 4);
-    expect(DemoMode.cinemaVideos, 1);
-    expect(DemoMode.quizQuestions, 2);
+    expect(DemoMode.tracingItems, DemoMode.unlimited);
+    expect(DemoMode.cinemaVideos, DemoMode.unlimited);
+    expect(DemoMode.quizQuestions, DemoMode.unlimited);
     expect(DemoMode.duelQuestions, 3);
-    expect(DemoMode.studyGames, {'slingshot'});
-    expect(DemoMode.teaserCards, {'meeting', 'tutor'});
-    expect(DemoMode.allSurahs, isFalse);
+    expect(DemoMode.allowsStudyGame('fishing'), isTrue);
+    expect(DemoMode.teaserCards, isEmpty);
+    expect(DemoMode.allowsSurah('سورة البقرة'), isTrue);
+    expect(DemoMode.allowsSegment(10), isTrue);
     expect(DemoMode.hiddenCards, isEmpty);
   });
 
@@ -29,47 +30,39 @@ void main() {
     expect(DemoMode.hidesCard('chat'), isFalse, reason: 'الحساب الرسمي لا يتأثر');
   });
 
-  test('قيود المشرف تُطبَّق، والفاسد يأخذ الافتراضي', () {
+  test('حدودُ الخادم القديمة لا تُقفل شيئاً — والمباراة سؤالٌ واحدٌ على الأقل', () {
     DemoMode.applyRules({
-      'cinemaVideos': 5,
-      'quizQuestions': '7',
-      'chatTexts': -4,
-      'avatars': 'abc',
+      'cinemaVideos': 1,
+      'quizQuestions': '2',
+      'chatTexts': 0,
       'duelQuestions': 0,
-      'studyGames': ['fishing', 'train'],
-      'teaserCards': <String>[],
-      'allSurahs': true,
+      'studyGames': ['fishing'],
+      'teaserCards': ['meeting', 'tutor'],
+      'allSurahs': false,
     });
-    expect(DemoMode.cinemaVideos, 5);
-    expect(DemoMode.quizQuestions, 7);
-    expect(DemoMode.chatTexts, 0);
-    expect(DemoMode.avatars, 2);
+    expect(DemoMode.cinemaVideos, DemoMode.unlimited);
+    expect(DemoMode.quizQuestions, DemoMode.unlimited);
+    expect(DemoMode.chatTexts, DemoMode.unlimited);
     expect(DemoMode.duelQuestions, 1, reason: 'مباراة بلا أسئلة لا تُلعب');
-    expect(DemoMode.studyGames, {'fishing', 'train'});
-    expect(DemoMode.fallbackStudyGame, 'fishing');
+    expect(DemoMode.allowsStudyGame('train'), isTrue);
     expect(DemoMode.teaserCards, isEmpty);
-    expect(DemoMode.allSurahs, isTrue);
-  });
-
-  test('قائمة ألعاب فارغة تُبقي المقلاع', () {
-    DemoMode.applyRules({'studyGames': <String>[]});
-    expect(DemoMode.studyGames, {'slingshot'});
+    expect(DemoMode.allowsSurah('سورة البقرة'), isTrue);
   });
 
   test('التحميل من الخادم يطبّق ويحفظ، وتعذّر الخادم يُبقي الافتراضي', () async {
     SharedPreferences.setMockInitialValues({});
     final ok = MockClient((request) async {
       expect(request.url.path, '/api/demo-rules');
-      return http.Response(jsonEncode({'rules': {'cinemaVideos': 3}}), 200);
+      return http.Response(jsonEncode({'rules': {'hiddenCards': ['chat']}}), 200);
     });
     await DemoRules.load('https://example.test/', client: ok);
-    expect(DemoMode.cinemaVideos, 3);
+    expect(DemoMode.hiddenCards, {'chat'});
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString(DemoRules.cacheKey), contains('cinemaVideos'));
+    expect(prefs.getString(DemoRules.cacheKey), contains('hiddenCards'));
 
     SharedPreferences.setMockInitialValues({});
     final down = MockClient((_) async => http.Response('oops', 500));
     await DemoRules.load('https://example.test', client: down);
-    expect(DemoMode.cinemaVideos, 1);
+    expect(DemoMode.hiddenCards, isEmpty);
   });
 }

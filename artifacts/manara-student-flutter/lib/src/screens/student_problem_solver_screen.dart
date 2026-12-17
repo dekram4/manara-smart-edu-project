@@ -705,8 +705,8 @@ class _StudentProblemSolverScreenState extends State<StudentProblemSolverScreen>
                   //
                   // وانتهاءُ الحصّة بطاقةٌ لا شارة: خبرٌ يستحقّ حجمَه،
                   // ونبرةٌ تُهنّئ الطفل على ما فعل. انظر [_QuotaDoneCard].
-                  // ‏الزائر: سؤالان للتجربة، ثم قفلُ الحساب الرسمي.
-                  if (DemoMode.active) ...[
+                  // ‏الزائر: بلا حدٍّ افتراضياً، فلا شارةَ عدٍّ ولا قفل.
+                  if (DemoMode.active && DemoMode.solverQuestions < DemoMode.unlimited) ...[
                     _demoSpent
                         ? DemoLockedCard(
                             key: const ValueKey('demo-solver-locked'),

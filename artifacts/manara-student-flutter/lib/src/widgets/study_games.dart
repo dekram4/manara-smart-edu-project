@@ -499,10 +499,7 @@ class _ArcadeShelf extends StatelessWidget {
                 for (var i = 0; i < extras.length; i++)
                   SizedBox(
                     width: width,
-                    child: DemoLocked(
-                      locked: DemoMode.active,
-                      child: _ArcadeCover(spec: _CoverSpec.extra(extras[i], QuizGameStyle.values.length + i)),
-                    ),
+                    child: _ArcadeCover(spec: _CoverSpec.extra(extras[i], QuizGameStyle.values.length + i)),
                   ),
               ],
             );

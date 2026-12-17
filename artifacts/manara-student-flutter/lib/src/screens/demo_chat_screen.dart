@@ -275,7 +275,7 @@ class DemoChatScreenState extends State<DemoChatScreen> {
               // ‏على التابلت والأيباد تبقى المحادثةُ في عمودٍ مريحٍ للقراءة.
               constraints: const BoxConstraints(maxWidth: 760),
               child: Column(children: [
-                Container(
+                if (DemoMode.chatTexts < DemoMode.unlimited) Container(
                   key: const ValueKey('demo-chat-quota'),
                   width: double.infinity,
                   margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),

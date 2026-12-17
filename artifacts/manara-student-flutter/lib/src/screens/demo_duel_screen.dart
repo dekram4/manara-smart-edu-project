@@ -204,9 +204,8 @@ class DemoDuelScreenState extends State<DemoDuelScreen> {
 
   /// ما بقي من أسئلة اليوم من الدرس بترتيبٍ جديد، ثم البحثُ عن المنافس.
   Future<void> _start() async {
-    final used = await DemoDuelQuota.used();
-    if (!mounted) return;
-    _leftToday = math.max(0, DemoMode.duelQuestions - used);
+    // ‏بلا حدٍّ يوميّ: كلُّ مباراةٍ بعدد أسئلتها كاملاً.
+    _leftToday = DemoMode.duelQuestions;
     final pool = [
       for (final q in widget.questions)
         if ('${q['question'] ?? ''}'.trim().isNotEmpty && (q['options'] as List?)?.contains(q['answer']) == true)
@@ -231,10 +230,6 @@ class DemoDuelScreenState extends State<DemoDuelScreen> {
   }
 
   void _ask(int i) {
-    // ‏السؤالُ يُعدّ حين يُعرض: الخروجُ في منتصفه لا يعيده.
-    unawaited(DemoDuelQuota.record().then((n) {
-      if (mounted) setState(() => _leftToday = math.max(0, DemoMode.duelQuestions - n));
-    }));
     setState(() {
       _index = i;
       _left = seconds;
@@ -531,8 +526,6 @@ class DemoDuelScreenState extends State<DemoDuelScreen> {
             Text(tr('demo.duel.searching'),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: StudentSurface.ink(context))),
-            const SizedBox(height: 6),
-            DemoQuotaChip(text: trf('demo.duel.left', {'n': _leftToday, 'total': DemoMode.duelQuestions})),
           ]),
         ),
       );
@@ -610,10 +603,6 @@ class DemoDuelScreenState extends State<DemoDuelScreen> {
   }
 
   Widget _result(BuildContext context) {
-    // ‏لعب أسئلةَ اليوم كلَّها قبل أن يفتح: بطاقةُ الترويج وحدها، لا «تعادل» بصفرٍ من صفر.
-    if (_round.isEmpty) {
-      return DemoLockedCard(key: const ValueKey('demo-duel-locked'), message: tr('demo.duel.dailyDone'));
-    }
     final title = _myScore > _botScore
         ? tr('demo.duel.win')
         : _myScore < _botScore
@@ -650,11 +639,6 @@ class DemoDuelScreenState extends State<DemoDuelScreen> {
             ),
           ],
         ]),
-      ),
-      const SizedBox(height: 14),
-      DemoLockedCard(
-        key: const ValueKey('demo-duel-locked'),
-        message: tr(_leftToday > 0 ? 'demo.duel.more' : 'demo.duel.dailyDone'),
       ),
     ]);
   }

@@ -63,7 +63,7 @@ void main() {
     expect(firsts, contains(true));
   });
 
-  testWidgets('الشاشة: سؤالان فقط، والباقي مقفلٌ برسالةٍ ذهبية — قبل التسليم وبعده', (tester) async {
+  testWidgets('الشاشة: كلُّ أسئلة الدرس مفتوحةٌ للزائر، بلا قفلٍ ولا رسالة', (tester) async {
     for (final channel in ['xyz.luan/audioplayers', 'xyz.luan/audioplayers.global']) {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(channel), (_) async => null);
     }
@@ -90,34 +90,32 @@ void main() {
     await tester.tap(start.first);
     await _frames(tester);
 
-    // ‏السؤالُ الظاهر من أسئلة الدرس نفسه (ترتيبُها يتبدّل بين المحاولات)، وعدّادُه «من ٢».
+    // ‏السؤالُ الظاهر من أسئلة الدرس نفسه (ترتيبُها يتبدّل بين المحاولات)، وعدّادُه بعددها كلِّه.
     DemoQ shown() {
       final on = written.where((q) => find.text(q.question).evaluate().isNotEmpty).toList();
       expect(on, hasLength(1), reason: 'سؤالٌ واحدٌ من الدرس على الشاشة');
       return on.single;
     }
 
+    final total = written.length;
     final first = shown();
-    expect(find.text(trf('quiz.questionOf', {'n': 1, 'total': 2})), findsOneWidget);
-    expect(find.byKey(const ValueKey('demo-quiz-locked')), findsOneWidget);
-    final hidden = written.length - DemoMode.quizQuestions;
-    expect(find.text(trf('demo.quiz.lockedCount', {'n': hidden})), findsOneWidget);
-    expect(find.text(tr('guest.registeredOnly.title')), findsOneWidget);
-    expect(find.byKey(const ValueKey('guest-contact-whatsapp')), findsOneWidget);
+    expect(find.text(trf('quiz.questionOf', {'n': 1, 'total': total})), findsOneWidget);
+    expect(find.byKey(const ValueKey('demo-quiz-locked')), findsNothing);
+    expect(find.byKey(const ValueKey('guest-contact-whatsapp')), findsNothing);
     final seen = <String>{first.question};
-    for (var i = 0; i < 2; i++) {
+    for (var i = 0; i < total; i++) {
       final q = i == 0 ? first : shown();
       seen.add(q.question);
       await tester.tap(find.text(q.answer).first);
       await _frames(tester, 3);
-      final next = find.text(i == 0 ? tr('action.next') : tr('quiz.submit'));
+      final next = find.text(i < total - 1 ? tr('action.next') : tr('quiz.submit'));
       await tester.ensureVisible(next);
       await tester.tap(next);
       await _frames(tester, 15);
     }
-    expect(seen, hasLength(2), reason: 'سؤالان مختلفان');
+    expect(seen, hasLength(total));
     expect(find.text('100%'), findsOneWidget);
-    expect(find.byKey(const ValueKey('demo-quiz-locked')), findsOneWidget, reason: 'الرسالةُ تحت النتيجة أيضاً');
+    expect(find.byKey(const ValueKey('demo-quiz-locked')), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     // ‏مؤقّتُ تجديد الجلسة في عميل الاختبار نفسه — لا طلبَ منه.

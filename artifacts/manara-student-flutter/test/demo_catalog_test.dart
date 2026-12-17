@@ -119,6 +119,36 @@ void main() {
     expect(DemoCatalog.build(track: 'kg', hierarchy: const []), isNull);
   });
 
+  test('معلّمُ الزائر داود دائماً — ولو كان منهجُ معلّمٍ آخر أكبر — ومعه فيديوهاتُ جدول السينما', () {
+    const dawood = DemoCatalog.guestTeacherId;
+    final big = _config('teacher_copy', _kg, {
+      'أ': {'1': ['x'], '2': ['y'], '3': ['z']},
+      'ب': {'1': ['x'], '2': ['y'], '3': ['z']},
+    });
+    final mineCfg = {
+      ..._config(dawood, _kg, {'الارقام الانجليزية': {'تعليم الارقام': ['حفظ الارقام']}}),
+      'createdByName': 'داود سيد اكرام',
+    };
+    final data = DemoCatalog.build(
+      track: 'kg',
+      hierarchy: [big, mineCfg],
+      lessonRows: [
+        {'id': 'd1', 'data': {'grade': _kg, 'createdBy': dawood, 'lesson': 'حفظ الارقام'}},
+        {'id': 'c1', 'data': {'grade': _kg, 'teacherId': 'teacher_copy', 'lesson': 'x'}},
+      ],
+      cinemaRows: [
+        {'id': 'v1', 'title': 'بالاسم', 'embed_url': 'https://www.youtube.com/embed/a', 'teacher_id': 'داود سيد اكرام', 'grade_id': _kg},
+        {'id': 'v2', 'title': 'بالمعرّف', 'url': 'https://e.com/b.mp4', 'teacher_id': dawood},
+        {'id': 'v3', 'title': 'لغيره', 'embed_url': 'https://www.youtube.com/embed/c', 'teacher_id': 'teacher_copy'},
+      ],
+    )!;
+    expect(data.owner, dawood);
+    expect(data.lessonRows.map((r) => r['id']), ['d1']);
+    expect(data.videos.map((v) => v['id']), ['v1', 'v2']);
+    expect(data.videos.first['url'], 'https://www.youtube.com/embed/a');
+    expect(data.videos.every((v) => v['teacher_id'] == dawood), isTrue);
+  });
+
   test('شجرةُ الزائر هي شجرةُ طالب الروضة الرسمي حرفاً بحرف — ومنها «القاعدة النورانية»', () async {
     final data = DemoCatalog.build(track: 'kg', hierarchy: _hierarchy, lessonRows: _rows, quizRows: _quizzes)!;
     DemoCatalog.current = data;
@@ -162,7 +192,7 @@ void main() {
 
   test('دخولُ الزائر بنسخةٍ محفوظة وخادمٍ معطّل: صفُّ الحساب الرسمي ومعلّمُه، بلا خطأ', () async {
     final data = DemoCatalog.build(track: 'kg', hierarchy: _hierarchy, lessonRows: _rows, quizRows: _quizzes)!;
-    SharedPreferences.setMockInitialValues({'demo.catalog.v2.kg': jsonEncode(data.toJson())});
+    SharedPreferences.setMockInitialValues({'demo.catalog.v3.kg': jsonEncode(data.toJson())});
     final auth = StudentAuthService(SupabaseClient(_deadServer, 'k'), apiBaseUrl: _deadServer);
     final profile = await auth.signInDemo('kg');
     expect(profile.grade, _kg);

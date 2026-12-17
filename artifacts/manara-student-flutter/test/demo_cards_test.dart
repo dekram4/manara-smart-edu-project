@@ -126,7 +126,7 @@ void main() {
     expect(await service.fetchCinemaVideos(guest), DemoContent.cinema);
   });
 
-  testWidgets('شاشةُ السينما للزائر: القائمةُ كاملة، والأوّلُ وحده يعمل والباقي بقفلٍ ذهبيّ', (tester) async {
+  testWidgets('شاشةُ السينما للزائر: القائمةُ كاملةٌ ومفتوحةٌ كلُّها', (tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -139,15 +139,16 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('1 / ${DemoContent.cinema.length}'), findsOneWidget);
+    final n = DemoContent.cinema.length;
+    expect(find.text('$n / $n'), findsOneWidget);
     expect(find.text(DemoContent.cinema.first.title), findsOneWidget);
-    expect(find.byKey(const ValueKey('demo-cinema-locked-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('demo-cinema-locked-1')), findsNothing);
     await tester.pumpWidget(const SizedBox());
     auth.client.auth.stopAutoRefresh();
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('حلُّ المسائل للزائر: سؤالان من شرح الدرس، ثم قفلُ الحساب الرسمي', (tester) async {
+  testWidgets('حلُّ المسائل للزائر: من شرح الدرس، بلا حدٍّ ولا قفل', (tester) async {
     for (final channel in ['flutter_tts', 'plugin.csdcorp.com/speech_to_text']) {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(channel), (_) async => 1);
     }
@@ -181,7 +182,8 @@ void main() {
       ),
     ));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text(trf('demo.solver.left', {'n': 2, 'total': 2})), findsOneWidget);
+    // ‏بلا حدٍّ: لا شارةَ عدٍّ ولا قفل، والسؤالُ الثالث يُجاب كالأوّلين.
+    expect(find.byKey(const ValueKey('demo-solver-quota')), findsNothing);
     final state = tester.state(find.byType(StudentProblemSolverScreen)) as dynamic;
     Future<void> ask(String q) async {
       await tester.enterText(find.byType(TextField), q);
@@ -192,40 +194,12 @@ void main() {
     }
 
     await ask('ما ناتج مزج الأحمر والأصفر؟');
-    expect(state.demoAsked, 1);
     expect(find.textContaining('البرتقالي'), findsWidgets);
     await ask('كم عدد الألوان الأساسية؟');
-    expect(state.demoAsked, 2);
-    expect(find.byKey(const ValueKey('demo-solver-locked')), findsOneWidget);
     await ask('سؤال ثالث');
-    expect(state.demoAsked, 2, reason: 'الثالثُ مقفل');
+    expect(state.demoAsked, 3);
+    expect(find.byKey(const ValueKey('demo-solver-locked')), findsNothing);
     expect(tester.takeException(), isNull);
-
-    // ‏العدّادُ على الجهاز بتاريخ اليوم: إغلاقُ البطاقة وفتحُها لا يُعيده.
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getInt('demo.solver.asked.${DemoSolverQuota.dayKey()}'), 2);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(MaterialApp(
-      home: StudentProblemSolverScreen(
-        lessons: const [],
-        apiBaseUrl: _dead,
-        profile: guest,
-        contentService: StudentContentService(auth.client, baseUrl: _dead, authService: auth),
-        authService: auth,
-        academicContext: const AcademicContext(grade: _kg, subject: 'الثقافة العامة', term: 't', unit: 'u', selectedLesson: lesson),
-      ),
-    ));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byKey(const ValueKey('demo-solver-locked')), findsOneWidget, reason: 'رجع إلى البطاقة في اليوم نفسه');
-    final reopened = tester.state(find.byType(StudentProblemSolverScreen)) as dynamic;
-    // ‏بطاقةُ القفل بنصّها الإداريّ تطول: الحقلُ تحتها يُبلغ بالتمرير.
-    await tester.scrollUntilVisible(find.byType(TextField), 200, scrollable: find.byType(Scrollable).first);
-    await tester.enterText(find.byType(TextField), 'سؤال بعد الرجوع');
-    await tester.ensureVisible(find.text(tr('solver.ask')).first);
-    await tester.tap(find.text(tr('solver.ask')).first);
-    await tester.pump(const Duration(milliseconds: 1300));
-    expect(reopened.demoAsked, 2);
-    expect(prefs.getInt('demo.solver.asked.${DemoSolverQuota.dayKey()}'), 2);
     await tester.pumpWidget(const SizedBox());
     auth.client.auth.stopAutoRefresh();
     await tester.pump(const Duration(seconds: 6));
@@ -253,7 +227,7 @@ void main() {
     expect(prefs.getKeys(), isEmpty);
   });
 
-  testWidgets('التحدّي: اتصالٌ بروبوت منارة، وثلاثةُ أسئلة، ورموزٌ وصوتٌ وعبارات', (tester) async {
+  testWidgets('التحدّي: اتصالٌ بروبوت منارة، وثلاثةُ أسئلة، ورموزٌ وصوتٌ وعبارات، بلا حدٍّ يوميّ', (tester) async {
     for (final channel in ['xyz.luan/audioplayers', 'xyz.luan/audioplayers.global']) {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(channel), (_) async => null);
     }
@@ -317,17 +291,12 @@ void main() {
     expect(state.phase, DemoDuelPhase.done);
     expect(state.myScore, greaterThan(30));
     expect(find.byKey(const ValueKey('demo-duel-result')), findsOneWidget);
-    expect(find.byKey(const ValueKey('demo-duel-locked')), findsOneWidget);
-    // ‏أسئلةُ اليوم الثلاثة لُعبت: لا «تحدٍّ جديد» بثلاثةٍ أخرى.
-    expect(state.leftToday, 0);
-    expect(find.byKey(const ValueKey('demo-duel-again')), findsNothing);
-    expect(find.text(tr('demo.duel.dailyDone')), findsOneWidget);
-    // ‏وبالواجهة الجديدة: بلاطاتُ الخيارات والحلقةُ والمواجهةُ من قطع الحلبة نفسها.
+    // ‏بلا قفلٍ ولا حدٍّ يوميّ: لا رسالة، و«تحدٍّ جديد» متاحٌ دائماً.
+    expect(find.byKey(const ValueKey('demo-duel-locked')), findsNothing);
+    expect(find.byKey(const ValueKey('demo-duel-again')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // ‏خرج ورجع في اليوم نفسه: بطاقةُ الترويج مباشرةً، بلا سؤال.
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getInt('demo.duel.asked.${DemoDuelQuota.dayKey()}'), DemoMode.duelQuestions);
+    // ‏خرج ورجع في اليوم نفسه: مباراةٌ كاملةٌ من جديد.
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(MaterialApp(
       home: DemoDuelScreen(
@@ -340,10 +309,8 @@ void main() {
     ));
     await tester.pump(const Duration(milliseconds: 300));
     final again = tester.state<DemoDuelScreenState>(find.byType(DemoDuelScreen));
-    expect(again.roundLength, 0);
-    expect(again.phase, DemoDuelPhase.done);
-    expect(find.byKey(const ValueKey('demo-duel-locked')), findsOneWidget);
-    expect(find.byType(AnswerTile), findsNothing);
+    expect(again.roundLength, DemoMode.duelQuestions);
+    expect(again.phase, DemoDuelPhase.playing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 2));
