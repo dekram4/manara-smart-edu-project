@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:manara_student/src/screens/home_layout.dart';
 import 'package:manara_student/src/screens/kindergarten_voice_games.dart';
+import 'package:manara_student/src/services/demo_content.dart';
+import 'package:manara_student/src/services/demo_mode.dart';
 import 'package:manara_student/src/services/kindergarten_voice_quiz.dart';
 
 /// ما «يقوله» الطفلُ في الاختبار: نصٌّ لكل سؤال، أو `null` إن تعذّر المايك.
@@ -92,6 +94,16 @@ void main() {
     expect(events.indexOf('clip:question_color.mp3'), greaterThan(events.indexOf('clip:choose_language.mp3')));
     expect(state.turn, KgTurn.ready);
     expect(find.byKey(const ValueKey('kg-visual-color')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('الزائر: لعبةُ الألوان بطولها المعتاد — لا 999 سؤالاً', (tester) async {
+    DemoMode.enterFor(DemoContent.profile('kg'));
+    addTearDown(DemoMode.exit);
+    final state = await boot(tester, KgVoiceGameKind.colors, (q) => q.answer.label);
+    await start(tester);
+    expect(state.roundLength, kgVoiceRoundLength);
+    expect(find.textContaining('999'), findsNothing);
     await tester.pump(const Duration(seconds: 3));
   });
 

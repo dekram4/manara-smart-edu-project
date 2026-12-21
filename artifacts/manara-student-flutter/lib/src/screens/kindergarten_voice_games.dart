@@ -13,7 +13,6 @@ import '../services/student_voice_service.dart';
 import '../theme/student_theme.dart';
 import '../widgets/portal_watermark.dart';
 import '../widgets/voice_mic_button.dart' show ensureVoiceMic;
-import '../services/demo_mode.dart';
 
 /// ألعابُ الروضة الصوتية في «الثقافة العامة»: الألوان، والأشكال، والحساب.
 ///
@@ -148,6 +147,9 @@ class KgVoiceGameScreenState extends State<KgVoiceGameScreen> {
   @visibleForTesting
   int get score => _score;
 
+  @visibleForTesting
+  int get roundLength => _round.length;
+
   @override
   void dispose() {
     _listenSafety?.cancel();
@@ -250,10 +252,8 @@ class KgVoiceGameScreenState extends State<KgVoiceGameScreen> {
     if (language != null) unawaited(_stopPrompt());
     setState(() {
       if (language != null) _language = language;
-      // ‏الزائر: لعبةُ الألوان سؤالان بالعربية وسؤالان بالإنجليزية.
-      _round = DemoMode.active
-          ? buildKgVoiceRound(widget.kind, _random, language: _language, count: DemoMode.kgColorQuestions)
-          : buildKgVoiceRound(widget.kind, _random, language: _language);
+      // ‏الزائرُ كغيره: جولةٌ كاملةٌ بطولها المعتاد — لا عدّاً من حدود الزائر.
+      _round = buildKgVoiceRound(widget.kind, _random, language: _language);
       _index = 0;
       _score = 0;
       _stage = _Stage.playing;
