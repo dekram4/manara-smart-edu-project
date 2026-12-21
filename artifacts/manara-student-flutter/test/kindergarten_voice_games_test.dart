@@ -97,14 +97,16 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
 
-  testWidgets('الزائر: لعبةُ الألوان بطولها المعتاد — لا 999 سؤالاً', (tester) async {
+  testWidgets('الزائر: الألعابُ الأربع بطولها المعتاد — لا 999 سؤالاً، ولا تعلق «الحساب»', (tester) async {
     DemoMode.enterFor(DemoContent.profile('kg'));
     addTearDown(DemoMode.exit);
-    final state = await boot(tester, KgVoiceGameKind.colors, (q) => q.answer.label);
-    await start(tester);
-    expect(state.roundLength, kgVoiceRoundLength);
-    expect(find.textContaining('999'), findsNothing);
-    await tester.pump(const Duration(seconds: 3));
+    for (final kind in KgVoiceGameKind.values) {
+      final state = await boot(tester, kind, (q) => q.answer.label);
+      await start(tester);
+      expect(state.roundLength, kgVoiceRoundLength, reason: '$kind');
+      expect(find.textContaining('999'), findsNothing, reason: '$kind');
+      await tester.pump(const Duration(seconds: 3));
+    }
   });
 
   testWidgets('إجابةٌ صحيحة: تشجيعٌ ونجمة، ثم السؤالُ التالي', (tester) async {
