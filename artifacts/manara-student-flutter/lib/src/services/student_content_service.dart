@@ -17,6 +17,7 @@ import 'demo_content.dart';
 import 'demo_mode.dart';
 import '../models/student_gamification.dart';
 import 'student_auth_service.dart';
+import 'teacher_branding.dart';
 
 class TeacherQuizAlreadySubmittedException implements Exception {
   const TeacherQuizAlreadySubmittedException(this.result);
@@ -184,6 +185,28 @@ class StudentContentService {
       // جسمٌ ليس JSON (صفحة خطأ من الوكيل): الحالةُ وحدها تكفي المستدعي.
     }
     return (response.statusCode, body);
+  }
+
+  /// شعارُ معلم هذا الطالب وصورُ بطاقاته كما ضبطها المشرف ([TeacherBranding]).
+  ///
+  /// الزائرُ يقرأ معلمَ الزائر بلا جلسة (`/api/demo/branding`)، والطالبُ معلمَه
+  /// (`/api/student/branding`). و`null` إن تعذّر الخادم: يُبقي المستدعي ما عنده.
+  Future<TeacherBranding?> fetchTeacherBranding(StudentProfile profile) async {
+    try {
+      if (DemoMode.active) {
+        final response = await http
+            .get(_apiEndpoint('/api/demo/branding'),
+                headers: const {'Accept': 'application/json'})
+            .timeout(_requestTimeout);
+        if (response.statusCode < 200 || response.statusCode >= 300) return null;
+        return TeacherBranding.fromJson(jsonDecode(response.body));
+      }
+      final (status, body) = await _apiGet('/api/student/branding');
+      if (status < 200 || status >= 300) return null;
+      return TeacherBranding.fromJson(body);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// أحدثُ صلاحيات البطاقات لهذا الطالب: معرّف البطاقة ← مفتوحة؟

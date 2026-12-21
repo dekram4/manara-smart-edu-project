@@ -12,6 +12,7 @@ import 'src/services/student_sound_service.dart';
 import 'src/theme/student_theme.dart';
 import 'src/services/student_avatar_store.dart';
 import 'src/services/student_settings.dart';
+import 'src/services/teacher_branding.dart';
 import 'src/utils/student_orientation.dart';
 import 'src/utils/student_route_observer.dart';
 
@@ -103,6 +104,9 @@ Future<void> main() async {
     initializationError = '${initializationError ?? ''}\n'
         '${trf('boot.supabaseError', {'error': error})}';
   }
+
+  // ‏شعارُ المعلم وصورُه كما وصلت آخرَ مرّة على هذا الجهاز (بلا انتظارٍ للشبكة).
+  await TeacherBranding.load();
 
   runApp(
     ManaraStudentApp(

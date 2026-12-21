@@ -5,7 +5,8 @@ import { STORAGE_KEYS, DEFAULT_PASSWORD } from '../../constants';
 import { hashPassword, ensureHashed } from '../../utils/password';
 import { normalizeScopeValue } from '../../utils/scope';
 import { getPermissionPackages } from '../../permissions';
-import { Pencil as IconPencil, Presentation as IconPresentation, RefreshCw as IconRefreshCw, Trash2 as IconTrash2 } from 'lucide-react';
+import { Images as IconImages, Pencil as IconPencil, Presentation as IconPresentation, RefreshCw as IconRefreshCw, Trash2 as IconTrash2 } from 'lucide-react';
+import TeacherBrandingDialog from './TeacherBrandingDialog';
 
 interface TeacherManagementProps {
   onUpdate: () => void;
@@ -34,6 +35,8 @@ const TeacherManagement: React.FC<TeacherManagementProps> = ({ onUpdate }) => {
   const [showForm, setShowForm] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<TeacherInfo | null>(null);
   const [teacherPackages, setTeacherPackages] = useState<any[]>([]);
+  // ‏المعلمُ المفتوحةُ نافذةُ صوره (الشعار وصور البطاقات)، أو null.
+  const [brandingTeacher, setBrandingTeacher] = useState<TeacherInfo | null>(null);
   const [formData, setFormData] = useState({
     name: '',
     username: '',
@@ -348,6 +351,13 @@ const TeacherManagement: React.FC<TeacherManagementProps> = ({ onUpdate }) => {
                       <IconPencil className="inline-block h-[1em] w-[1em] align-[-0.125em]" aria-hidden="true" />
                     </button>
                     <button
+                      onClick={() => setBrandingTeacher(teacher)}
+                      className="p-3 bg-amber-100 text-amber-700 rounded-xl hover:bg-amber-200 transition-all"
+                      title="الشعار وصور البطاقات"
+                    >
+                      <IconImages className="inline-block h-[1em] w-[1em] align-[-0.125em]" aria-hidden="true" />
+                    </button>
+                    <button
                       onClick={() => resetPassword(teacher.id)}
                       className="p-3 bg-orange-100 text-orange-600 rounded-xl hover:bg-orange-200 transition-all"
                       title="إعادة تعيين كلمة المرور"
@@ -390,6 +400,13 @@ const TeacherManagement: React.FC<TeacherManagementProps> = ({ onUpdate }) => {
           </div>
         )}
       </div>
+      {brandingTeacher && (
+        <TeacherBrandingDialog
+          teacherId={brandingTeacher.id}
+          teacherName={brandingTeacher.name}
+          onClose={() => setBrandingTeacher(null)}
+        />
+      )}
     </div>
   );
 };

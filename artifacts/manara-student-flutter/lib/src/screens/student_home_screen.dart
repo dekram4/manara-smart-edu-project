@@ -31,6 +31,7 @@ import '../services/student_chat_inbox.dart';
 import '../widgets/chat_arrival_banner.dart';
 import '../services/student_leaderboard_service.dart';
 import '../services/student_content_service.dart';
+import '../services/teacher_branding.dart';
 import '../widgets/living_art.dart';
 import '../widgets/living_tile_art.dart';
 import '../widgets/manara_logo.dart';
@@ -373,6 +374,15 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
   Future<void> _loadCardAccess() {
     return _cardAccessLoad ??= () async {
       try {
+        // ‏وشعارُ المعلم وصورُ بطاقاته معها: ما يغيّره المشرفُ يصل بالدورة نفسها.
+        unawaited(_contentService
+            .fetchTeacherBranding(widget.profile)
+            .then((branding) {
+          if (branding != null &&
+              branding != TeacherBranding.current.value) {
+            unawaited(TeacherBranding.apply(branding));
+          }
+        }));
         final access =
             await _contentService.fetchCardPermissions(widget.profile);
         if (access == null || !mounted) return;
@@ -2051,14 +2061,24 @@ class _SectionTileState extends State<_SectionTile>
             index: widget.index,
             // ‏مقصوصةً إلى رسمتها الرئيسية ([cardArtImage]): رسماتُ البطاقات كلُّها
             // ‏بمقاسٍ واحد، فلا تبدو بطاقةٌ (الدردشة، اللقاء المباشر) أصغرَ من أختها.
-            child: cardArtImage(
-              widget.section.image,
-              // البطاقةُ وعنوانُها أولاً، والفنُّ يدخل في 90ms (مواصفة الحركة
-              // §5.1). وتوزيعُ البطاقات وتنفّسُها كما هما.
-              frameBuilder: motionArtFrameBuilder,
-              errorBuilder: (_, __, ___) => Icon(
-                Icons.image_not_supported_rounded,
-                color: tint.withValues(alpha: 0.5),
+            // ‏وصورةُ المشرف لهذه البطاقة إن غيّرها لمعلم الطالب
+            // ‏([TeacherBranding])، والأصليةُ مكانها حتى تصل أو إن لم تصل.
+            child: ValueListenableBuilder<TeacherBranding>(
+              valueListenable: TeacherBranding.current,
+              builder: (context, branding, original) => BrandedImage(
+                url: branding.cards[
+                    widget.section.titleKey.replaceFirst('portal.', '')],
+                fallback: original!,
+              ),
+              child: cardArtImage(
+                widget.section.image,
+                // البطاقةُ وعنوانُها أولاً، والفنُّ يدخل في 90ms (مواصفة الحركة
+                // §5.1). وتوزيعُ البطاقات وتنفّسُها كما هما.
+                frameBuilder: motionArtFrameBuilder,
+                errorBuilder: (_, __, ___) => Icon(
+                  Icons.image_not_supported_rounded,
+                  color: tint.withValues(alpha: 0.5),
+                ),
               ),
             ),
           ),

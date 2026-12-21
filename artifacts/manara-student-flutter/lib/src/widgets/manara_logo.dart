@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/teacher_branding.dart';
 
 class ManaraLogo extends StatelessWidget {
   const ManaraLogo({
@@ -40,7 +41,7 @@ class ManaraLogo extends StatelessWidget {
           // شعارُ المنصّة المعتمد بألوانه: المنارةُ على الكتاب في قوسها.
           // كانت هنا العلامةُ القديمة صورةً ظلّيةً بالأزرق؛ والجديدةُ بيضاءُ
           // من داخل قوسها، فالظلُّ الواحد كان يمحو المنارة كلَّها.
-          Image.asset(
+          BrandedLogo(width: size, height: size, fallback: Image.asset(
             'assets/images/manara-logo-emblem.png',
             width: size,
             height: size,
@@ -64,7 +65,7 @@ class ManaraLogo extends StatelessWidget {
                 size: size * 0.52,
               ),
             ),
-          ),
+          )),
         ],
       ),
     );

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 
 import 'package:flutter/material.dart';
+import '../services/teacher_branding.dart';
 
 import '../models/student_profile.dart';
 import '../services/saved_accounts.dart';
@@ -681,13 +682,13 @@ class _LoginScreenState extends State<LoginScreen> {
                                   BoxShadow(color: Colors.white70, blurRadius: 30, spreadRadius: 6),
                                 ],
                               ),
-                              child: Image.asset(
+                              child: BrandedLogo(width: logoSize, height: logoSize, fallback: Image.asset(
                                   'assets/images/manara-logo-emblem.png',
                                   width: logoSize,
                                   height: logoSize,
                                   fit: BoxFit.contain,
                                   errorBuilder: _emptyImageFallback,
-                                ),
+                                )),
                             ),
                           ),
                           const SizedBox(height: logoNameGap),
@@ -1476,13 +1477,13 @@ class _LandscapeBrand extends StatelessWidget {
                     BoxShadow(color: Colors.white70, blurRadius: 22, spreadRadius: 4),
                   ],
                 ),
-                child: Image.asset(
+                child: BrandedLogo(width: markSize, height: markSize, fallback: Image.asset(
                     'assets/images/manara-logo-emblem.png',
                     width: markSize,
                     height: markSize,
                     fit: BoxFit.contain,
                     errorBuilder: _emptyImageFallback,
-                  ),
+                  )),
                 ),
               ),
               const SizedBox(width: 10),

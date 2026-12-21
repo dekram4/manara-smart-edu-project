@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:video_player/video_player.dart';
+import '../services/teacher_branding.dart';
 
 import '../models/student_profile.dart';
 import '../l10n/student_strings.dart';
@@ -752,12 +753,12 @@ class _WelcomeBrand extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         // شعارُ المنصّة المعتمد بألوانه، كما على لوحة الدخول وشريط اللوحة.
-        Image.asset(
+        BrandedLogo(height: logoSize, fallback: Image.asset(
             'assets/images/manara-logo-emblem.png',
             height: logoSize,
             fit: BoxFit.contain,
             errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-          )
+          ))
             // الحركةُ الأصلية، تبدأ حين تستقرّ ضربةُ الفرشاة في مكان الشعار.
             .animate(delay: SplashIntroTimeline.logoAt)
             .fadeIn(duration: 400.ms)
