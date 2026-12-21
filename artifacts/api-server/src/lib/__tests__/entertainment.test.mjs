@@ -308,3 +308,15 @@ test("الفهرسُ العامّ بلا قاعدة بيانات: الألعاب
   assert.equal(body.games.length, 6);
   for (const game of body.games) assert.match(game.url, /^\/api\/game-embed\/[a-f0-9]{32}\/index\.html$/);
 });
+
+test("ألعابُ الزائر: مسارٌ للقراءة بلا جلسة، للمعلّم الثابت وحده، ولا كتابةَ منه", async () => {
+  await ready();
+  // ‏بلا قاعدة بيانات: لا يطلب جلسة (ليس 401)، ويُبلغ بغياب المخزن.
+  const r = await fetch(`${BASE}/api/demo/entertainment?teacherId=t2`);
+  assert.notEqual(r.status, 401);
+  assert.notEqual(r.status, 403);
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    const w = await fetch(`${BASE}/api/demo/entertainment`, { method });
+    assert.ok([404, 405].includes(w.status), `${method} → ${w.status}`);
+  }
+});

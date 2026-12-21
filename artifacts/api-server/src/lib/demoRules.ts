@@ -9,6 +9,12 @@
 
 export const DEMO_RULES_KEY = "smartEdu_demoRules";
 
+/**
+ * معلّمُ الزائر: داود سيد اكرام. منهجُه وفيديوهاتُه وألعابُه هي ما يراه الزائر،
+ * كما في التطبيق (`DemoCatalog.guestTeacherId`).
+ */
+export const DEMO_TEACHER_ID = "teacher_1792324373418";
+
 /** ألعابُ «المذاكرة» كما يسمّيها التطبيق (`QuizGameStyle`). */
 export const DEMO_STUDY_GAMES = ["balloons", "fishing", "train", "slingshot", "basket"] as const;
 

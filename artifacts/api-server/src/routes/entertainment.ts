@@ -37,6 +37,7 @@ import {
   type StoreConfig,
 } from "../lib/supabaseStore";
 import { isCardOpenForStudent } from "./cardPermissions";
+import { DEMO_TEACHER_ID } from "../lib/demoRules";
 
 /**
  * «الترفيه والألعاب»: يديرها المشرف من لوحته، ويراها طلابُ المعلم المسند.
@@ -314,6 +315,29 @@ router.get(
     }
   },
 );
+
+/**
+ * ألعابُ معلّم الزائر (داود سيد اكرام) — للزائر بلا جلسة.
+ *
+ * للقراءة وحدها، ولمعلّمٍ واحدٍ ثابتٍ هنا لا من الطلب: لا يُطلب به معلّمٌ آخر.
+ * وهي ما يراه طلابُه في «عالم الترفيه»: الفعّالةُ المسندةُ إليه.
+ */
+router.get("/demo/entertainment", readLimit, async (_req: Request, res: Response) => {
+  const config = requireStore(res);
+  if (!config) return;
+  try {
+    const identities = await teacherIdentities(config, DEMO_TEACHER_ID);
+    const { games } = await loadGames(config);
+    res.set("Cache-Control", "public, max-age=300").json({
+      games: allGames(games)
+        .filter((game) => isVisibleToStudent(game, identities))
+        .map((game) => studentGame(game, catalogShape(game))),
+    });
+  } catch (error) {
+    logger.error({ err: error }, "[entertainment] demo list failed");
+    res.status(502).json({ error: "تعذر تحميل الألعاب", detail: failureDetail(error) });
+  }
+});
 
 /**
  * ينسخ ألعاب معلّمٍ إلى معلّمٍ آخر — يُستدعى من «نسخ الإعدادات الأكاديمية»

@@ -724,9 +724,21 @@ class StudentContentService {
       _remember('teacherGames|$baseUrl', _fetchTeacherGames());
 
   Future<List<HtmlGame>> _fetchTeacherGames() async {
-    if (DemoMode.active) return const [];
     final base = baseUrl.trim().replaceFirst(RegExp(r'/$'), '');
     if (base.isEmpty) return const [];
+    // ‏الزائر: ألعابُ معلّمه (داود سيد اكرام) من مسارٍ عامٍّ للقراءة، بلا جلسة.
+    // ‏وأيُّ تعذّرٍ قائمةٌ فارغة: ألعابُ الفهرس المدمج تبقى كما هي.
+    if (DemoMode.active) {
+      try {
+        final response = await http
+            .get(_apiEndpoint('/api/demo/entertainment'), headers: const {'Accept': 'application/json'})
+            .timeout(_requestTimeout);
+        if (response.statusCode < 200 || response.statusCode >= 300) return const [];
+        return _catalogGames(_asList(_asMap(jsonDecode(response.body))['games']), base);
+      } catch (_) {
+        return const [];
+      }
+    }
     final (status, body) = await _apiGet('/api/student/entertainment');
     if (status < 200 || status >= 300) return const [];
     return _catalogGames(_asList(body['games']), base);
