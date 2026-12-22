@@ -4,15 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../l10n/student_strings.dart';
+import '../services/webview_user_agent.dart';
 
 /// A normal Chrome user agent for Android's WebView. Some virtual-teacher
 /// providers (the same class of avatar/embed hosts that block plain YouTube
 /// iframes) reject the WebView's default UA — which advertises itself with
 /// a trailing " wv" (WebView) token — the same failure mode fixed for
 /// lesson-video embeds in student_video_player.dart. Keeping both in sync.
-const String _kAndroidWebViewUserAgent =
-    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
-    '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+String get _kAndroidWebViewUserAgent => WebViewUserAgent.android;
 
 /// The longest a child is ever asked to watch a spinner here.
 ///

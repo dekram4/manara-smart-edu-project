@@ -20,8 +20,11 @@ import '../l10n/student_strings.dart';
 import '../models/student_content.dart';
 import 'youtube_kiosk_controls.dart';
 import '../services/student_sound_service.dart';
+import '../services/webview_user_agent.dart';
 
-/// A realistic, up to date mobile-Chrome user agent.
+/// A mobile-Chrome user agent matching the installed WebView's version
+/// (see [WebViewUserAgent], which explains why the version must match).
+///
 ///
 /// Android's system WebView appends a " wv" (WebView) token to its default
 /// user agent. YouTube's embed player treats that token as "unsupported
@@ -30,9 +33,7 @@ import '../services/student_sound_service.dart';
 /// agent with a normal browser string — and skipping the override on
 /// iOS/macOS, where WKWebView already reports a standard Safari UA — is the
 /// standard fix.
-const String _kAndroidWebViewUserAgent =
-    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
-    '(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+String get _kAndroidWebViewUserAgent => WebViewUserAgent.android;
 
 /// A realistic mobile-Safari user agent, used on iOS/macOS so direct video
 /// requests present a browser identity that matches the platform actually
