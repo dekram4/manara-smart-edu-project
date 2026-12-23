@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../l10n/student_strings.dart';
+import '../services/teacher_branding.dart';
 import '../services/coloring_cloud.dart';
 import '../services/kindergarten_voice_quiz.dart';
 import '../services/student_settings.dart';
@@ -175,7 +176,7 @@ class KgWorldScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                _RainbowTitle(text: tr('portal.kgworld'), still: still),
+                _RainbowTitle(text: brandedCardTitle('kgworld'), still: still),
                 const SizedBox(height: 4),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),

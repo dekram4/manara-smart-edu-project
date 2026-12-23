@@ -45,8 +45,24 @@ export type TeacherBranding = {
   teacherId: string;
   /** خانةٌ → رابطُ صورتها. خانةٌ غائبةٌ تبقى على صورة التطبيق. */
   images: Partial<Record<BrandingSlot, string>>;
+  /**
+   * بطاقةٌ → اسمُها الجديد، يظهر كما هو في العربية والإنجليزية. بطاقةٌ غائبةٌ
+   * تبقى على اسمها في التطبيق. (للشعار صورةٌ بلا اسم.)
+   */
+  names?: Partial<Record<BrandingSlot, string>>;
   updatedAt?: string;
 };
+
+/** أطولُ اسمٍ للبطاقة: يتّسع له سطرا البطاقة في الرئيسية. */
+export const BRANDING_NAME_MAX = 40;
+
+/** اسمُ بطاقةٍ مقبول: نصٌّ قصيرٌ في سطرٍ واحد بلا محارف تحكّم، أو null. */
+export function cleanCardName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const name = value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!name) return null;
+  return Array.from(name).slice(0, BRANDING_NAME_MAX).join("").trim();
+}
 
 /** أقصى حجمٍ للصورة الواحدة: صورُ البطاقات PNG قرابة ٣٠٠ كيلوبايت. */
 export const BRANDING_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
@@ -78,8 +94,21 @@ function sanitizeOne(value: unknown): TeacherBranding | null {
   for (const [slot, url] of Object.entries(raw)) {
     if (isBrandingSlot(slot) && isImageUrl(url)) images[slot] = text(url);
   }
+  const names: Partial<Record<BrandingSlot, string>> = {};
+  const rawNames = record.names && typeof record.names === "object"
+    ? (record.names as Record<string, unknown>)
+    : {};
+  for (const [slot, value] of Object.entries(rawNames)) {
+    const name = cleanCardName(value);
+    if (isBrandingSlot(slot) && slot !== "logo" && name) names[slot] = name;
+  }
   const updatedAt = text(record.updatedAt);
-  return { teacherId, images, ...(updatedAt ? { updatedAt } : {}) };
+  return {
+    teacherId,
+    images,
+    ...(Object.keys(names).length ? { names } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+  };
 }
 
 /** السجلّاتُ كما حُفظت، بلا خاناتٍ مجهولةٍ ولا روابطَ غير آمنة. */
@@ -112,20 +141,60 @@ export function withSlot(
   url: string | null,
   now = new Date().toISOString(),
 ): TeacherBranding[] {
+  return update(list, teacherId, now, (images) => {
+    if (url) images[slot] = url;
+    else delete images[slot];
+  });
+}
+
+/** يضع اسمَ بطاقةٍ أو يرفعه (name = null أو فارغ) ويعيد القائمةَ الجديدة. */
+export function withName(
+  list: TeacherBranding[],
+  teacherId: string,
+  slot: BrandingSlot,
+  name: string | null,
+  now = new Date().toISOString(),
+): TeacherBranding[] {
+  const clean = slot === "logo" ? null : cleanCardName(name);
+  return update(list, teacherId, now, (_images, names) => {
+    if (clean) names[slot] = clean;
+    else delete names[slot];
+  });
+}
+
+/** يعدّل سجلَّ المعلم، ويحذفه إن لم يبقَ فيه صورةٌ ولا اسم. */
+function update(
+  list: TeacherBranding[],
+  teacherId: string,
+  now: string,
+  change: (
+    images: Partial<Record<BrandingSlot, string>>,
+    names: Partial<Record<BrandingSlot, string>>,
+  ) => void,
+): TeacherBranding[] {
   const key = scopeKey(teacherId);
   const current = list.find((item) => scopeKey(item.teacherId) === key);
   const images = { ...(current?.images ?? {}) };
-  if (url) images[slot] = url;
-  else delete images[slot];
+  const names = { ...(current?.names ?? {}) };
+  change(images, names);
   const others = list.filter((item) => scopeKey(item.teacherId) !== key);
-  if (Object.keys(images).length === 0) return others;
-  return [...others, { teacherId: current?.teacherId ?? teacherId, images, updatedAt: now }];
+  if (Object.keys(images).length === 0 && Object.keys(names).length === 0) return others;
+  return [
+    ...others,
+    {
+      teacherId: current?.teacherId ?? teacherId,
+      images,
+      ...(Object.keys(names).length ? { names } : {}),
+      updatedAt: now,
+    },
+  ];
 }
 
-/** ما يصل التطبيق: الشعار وصورُ البطاقات منفصلةً، والفارغُ يعني «كما هو». */
+/** ما يصل التطبيق: الشعار وصورُ البطاقات وأسماؤها منفصلةً، والفارغُ يعني «كما هو». */
 export function studentBranding(branding: TeacherBranding | null): {
   logo: string | null;
   cards: Record<string, string>;
+  names: Record<string, string>;
   updatedAt: string | null;
 } {
   const images = branding?.images ?? {};
@@ -133,5 +202,9 @@ export function studentBranding(branding: TeacherBranding | null): {
   for (const [slot, url] of Object.entries(images)) {
     if (slot !== "logo" && url) cards[slot] = url;
   }
-  return { logo: images.logo ?? null, cards, updatedAt: branding?.updatedAt ?? null };
+  const names: Record<string, string> = {};
+  for (const [slot, name] of Object.entries(branding?.names ?? {})) {
+    if (slot !== "logo" && name) names[slot] = name;
+  }
+  return { logo: images.logo ?? null, cards, names, updatedAt: branding?.updatedAt ?? null };
 }

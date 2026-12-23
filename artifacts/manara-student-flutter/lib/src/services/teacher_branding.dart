@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/edition.dart';
+import '../l10n/student_strings.dart';
 
 /// شعارُ المعلم وصورُ بطاقاته كما ضبطها المشرف — انظر في الخادم
 /// `lib/teacherBranding.ts`.
@@ -17,7 +18,11 @@ import '../config/edition.dart';
 /// [TeacherBranding.load] و[TeacherBranding.apply] لا يفعلان شيئاً فيها.
 @immutable
 class TeacherBranding {
-  const TeacherBranding({this.logo, this.cards = const {}});
+  const TeacherBranding({
+    this.logo,
+    this.cards = const {},
+    this.names = const {},
+  });
 
   /// رابطُ الشعار، أو null للشعار الأصليّ.
   final String? logo;
@@ -25,9 +30,15 @@ class TeacherBranding {
   /// معرّفُ البطاقة (ما بعد `portal.`) ← رابطُ صورتها.
   final Map<String, String> cards;
 
+  /// معرّفُ البطاقة ← اسمُها كما كتبه المشرف، نفسُه في العربية والإنجليزية.
+  final Map<String, String> names;
+
+  /// أطولُ اسمٍ يُقبل، كما في الخادم.
+  static const nameMax = 40;
+
   static const none = TeacherBranding();
 
-  bool get isEmpty => logo == null && cards.isEmpty;
+  bool get isEmpty => logo == null && cards.isEmpty && names.isEmpty;
 
   /// ما يعرضه التطبيق الآن. يُستمع إليه فيتبدّل الشعارُ والصورُ فور وصولها.
   static final ValueNotifier<TeacherBranding> current =
@@ -35,7 +46,8 @@ class TeacherBranding {
 
   static const _cacheKey = 'branding.teacher.v1';
 
-  /// من ردّ الخادم: `{logo, cards}`. وما ليس رابطَ https يسقط.
+  /// من ردّ الخادم: `{logo, cards, names}`. وما ليس رابطَ https يسقط، وكذلك
+  /// الاسمُ الفارغ.
   factory TeacherBranding.fromJson(Object? json) {
     if (json is! Map) return none;
     String? url(Object? value) {
@@ -55,10 +67,29 @@ class TeacherBranding {
         if (entry.key is String && link != null) cards[entry.key as String] = link;
       }
     }
-    return TeacherBranding(logo: url(json['logo']), cards: Map.unmodifiable(cards));
+    final names = <String, String>{};
+    final rawNames = json['names'];
+    if (rawNames is Map) {
+      for (final entry in rawNames.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is! String || key == 'logo' || value is! String) continue;
+        final name = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (name.isEmpty) continue;
+        final chars = name.runes.toList();
+        names[key] = chars.length > nameMax
+            ? String.fromCharCodes(chars.take(nameMax)).trim()
+            : name;
+      }
+    }
+    return TeacherBranding(
+      logo: url(json['logo']),
+      cards: Map.unmodifiable(cards),
+      names: Map.unmodifiable(names),
+    );
   }
 
-  Map<String, Object?> toJson() => {'logo': logo, 'cards': cards};
+  Map<String, Object?> toJson() => {'logo': logo, 'cards': cards, 'names': names};
 
   /// آخرُ ما وصل على هذا الجهاز: يُرسم به شعارُ شاشة الدخول والبداية قبل أن
   /// يُعرف الطالب.
@@ -92,11 +123,21 @@ class TeacherBranding {
   bool operator ==(Object other) =>
       other is TeacherBranding &&
       other.logo == logo &&
-      mapEquals(other.cards, cards);
+      mapEquals(other.cards, cards) &&
+      mapEquals(other.names, names);
 
   @override
-  int get hashCode => Object.hash(logo, Object.hashAllUnordered(cards.entries.map((e) => '${e.key}=${e.value}')));
+  int get hashCode => Object.hash(
+        logo,
+        Object.hashAllUnordered(cards.entries.map((e) => '${e.key}=${e.value}')),
+        Object.hashAllUnordered(names.entries.map((e) => '${e.key}=${e.value}')),
+      );
 }
+
+/// اسمُ بطاقة الرئيسية [id] (ما بعد `portal.`): ما كتبه المشرف لمعلم الطالب —
+/// نفسُه في العربية والإنجليزية — وإلا ترجمتُها المعتادة.
+String brandedCardTitle(String id) =>
+    TeacherBranding.current.value.names[id] ?? tr('portal.$id');
 
 /// صورةٌ من رابط المشرف إن وُجد، وإلا [fallback] — وهو أيضاً ما يُرسم إن لم
 /// تصل الصورة.

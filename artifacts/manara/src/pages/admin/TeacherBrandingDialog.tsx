@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ImageUp as IconImageUp, RotateCcw as IconRotateCcw, X as IconX } from 'lucide-react';
+import { Check as IconCheck, ImageUp as IconImageUp, RotateCcw as IconRotateCcw, X as IconX } from 'lucide-react';
 import { managementRequest } from '../../utils/managementApi';
 
 /**
@@ -7,10 +7,21 @@ import { managementRequest } from '../../utils/managementApi';
  *
  * المشرفُ يختار صورةً لأيّ خانةٍ فتظهر لطلاب هذا المعلم وحدهم، و«الأصلية»
  * تعيدها كما كانت. وما لم يُغيَّر يبقى على صورة التطبيق.
+ *
+ * ولكل بطاقةٍ اسمٌ يُكتب هنا فيظهر كما هو في العربية والإنجليزية؛ وخانةُ
+ * الاسم الفارغة تعني اسمَ البطاقة في التطبيق. (يحتاج تطبيق الطالب ١.١.٧١+.)
  */
 type Slot = { id: string; label: string };
-type Branding = { teacherId: string; images: Record<string, string>; updatedAt?: string } | null;
-type BrandingResponse = { branding: Branding; schema: { slots: Slot[]; maxBytes: number } };
+type Branding = {
+  teacherId: string;
+  images: Record<string, string>;
+  names?: Record<string, string>;
+  updatedAt?: string;
+} | null;
+type BrandingResponse = {
+  branding: Branding;
+  schema: { slots: Slot[]; maxBytes: number; nameMax?: number };
+};
 
 const ACCEPT = 'image/png,image/jpeg,image/webp';
 
@@ -24,6 +35,9 @@ const TeacherBrandingDialog: React.FC<Props> = ({ teacherId, teacherName, onClos
   const [slots, setSlots] = useState<Slot[]>([]);
   const [maxBytes, setMaxBytes] = useState(3 * 1024 * 1024);
   const [images, setImages] = useState<Record<string, string>>({});
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [nameMax, setNameMax] = useState(40);
   const [loading, setLoading] = useState(true);
   const [busySlot, setBusySlot] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -34,6 +48,10 @@ const TeacherBrandingDialog: React.FC<Props> = ({ teacherId, teacherName, onClos
     setSlots(response.schema.slots);
     setMaxBytes(response.schema.maxBytes);
     setImages(response.branding?.images ?? {});
+    const saved = response.branding?.names ?? {};
+    setNames(saved);
+    setDrafts(saved);
+    if (response.schema.nameMax) setNameMax(response.schema.nameMax);
   };
 
   useEffect(() => {
@@ -94,7 +112,32 @@ const TeacherBrandingDialog: React.FC<Props> = ({ teacherId, teacherName, onClos
     }
   };
 
-  const changed = Object.keys(images).length;
+  const saveName = async (slot: Slot, value: string) => {
+    setError('');
+    setNotice('');
+    setBusySlot(slot.id);
+    const name = value.trim();
+    try {
+      const response = await managementRequest<BrandingResponse>(
+        `/api/admin/teacher-branding/${encodeURIComponent(teacherId)}/${slot.id}/name`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ name }),
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
+      apply(response);
+      setNotice(name
+        ? `صار اسم البطاقة «${name}» بدل «${slot.label}».`
+        : `عاد اسم البطاقة إلى «${slot.label}».`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusySlot(null);
+    }
+  };
+
+  const changed = Object.keys(images).length + Object.keys(names).length;
 
   return (
     <div
@@ -109,10 +152,12 @@ const TeacherBrandingDialog: React.FC<Props> = ({ teacherId, teacherName, onClos
           <div>
             <h2 className="text-2xl font-black text-purple-900">الشعار وصور البطاقات — {teacherName}</h2>
             <p className="mt-1 text-sm text-purple-600">
-              الصورة الجديدة تظهر لطلاب هذا المعلم وحدهم. وما لا تغيّره يبقى كما هو في التطبيق.
+              الصورة والاسم الجديدان يظهران لطلاب هذا المعلم وحدهم، والاسم نفسه في العربية والإنجليزية. وما لا تغيّره يبقى كما هو في التطبيق.
             </p>
             <p className="mt-1 text-xs text-purple-400">
-              {changed === 0 ? 'لم تُغيَّر أي صورة بعد.' : `صور مغيَّرة: ${changed}`}
+              {changed === 0
+                ? 'لم يُغيَّر شيء بعد.'
+                : `صور مغيَّرة: ${Object.keys(images).length} — أسماء مغيَّرة: ${Object.keys(names).length}`}
             </p>
           </div>
           <button
@@ -152,10 +197,53 @@ const TeacherBrandingDialog: React.FC<Props> = ({ teacherId, teacherName, onClos
                         loading="lazy"
                       />
                     </div>
-                    <p className="mt-2 text-center text-sm font-black text-purple-900">{slot.label}</p>
+                    <p className="mt-2 text-center text-sm font-black text-purple-900">
+                      {names[slot.id] || slot.label}
+                    </p>
                     <p className={`text-center text-xs font-bold ${custom ? 'text-amber-700' : 'text-slate-400'}`}>
                       {custom ? 'صورة مخصّصة' : 'الصورة الأصلية'}
                     </p>
+                    {slot.id !== 'logo' && (
+                      <div className="mt-2 flex gap-1">
+                        <input
+                          type="text"
+                          value={drafts[slot.id] ?? ''}
+                          maxLength={nameMax}
+                          placeholder={slot.label}
+                          aria-label={`اسم بطاقة ${slot.label}`}
+                          disabled={busySlot !== null}
+                          onChange={(event) => setDrafts((d) => ({ ...d, [slot.id]: event.target.value }))}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' && (drafts[slot.id] ?? '').trim() !== (names[slot.id] ?? '')) {
+                              void saveName(slot, drafts[slot.id] ?? '');
+                            }
+                          }}
+                          className={`min-w-0 flex-1 rounded-xl border px-2 py-1.5 text-xs font-bold text-purple-900 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-300 ${names[slot.id] ? 'border-amber-300 bg-white' : 'border-purple-100 bg-white'}`}
+                        />
+                        {(drafts[slot.id] ?? '').trim() !== (names[slot.id] ?? '') && (
+                          <button
+                            type="button"
+                            disabled={busySlot !== null}
+                            onClick={() => void saveName(slot, drafts[slot.id] ?? '')}
+                            className="rounded-xl bg-green-600 px-2 text-white hover:bg-green-700 disabled:opacity-50"
+                            title="حفظ الاسم"
+                          >
+                            <IconCheck className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        )}
+                        {names[slot.id] && (drafts[slot.id] ?? '').trim() === names[slot.id] && (
+                          <button
+                            type="button"
+                            disabled={busySlot !== null}
+                            onClick={() => void saveName(slot, '')}
+                            className="rounded-xl bg-slate-100 px-2 text-slate-700 hover:bg-slate-200 disabled:opacity-50"
+                            title="إرجاع الاسم الأصلي"
+                          >
+                            <IconRotateCcw className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <input
                       ref={(element) => {
                         inputs.current[slot.id] = element;
@@ -197,6 +285,7 @@ const TeacherBrandingDialog: React.FC<Props> = ({ teacherId, teacherName, onClos
           )}
           <p className="mt-6 text-center text-xs text-purple-400">
             يُفضّل صورة مربّعة بخلفية شفافة (PNG)، بحجم أقصاه {Math.round(maxBytes / 1024 / 1024)} ميغابايت.
+            اكتب اسم البطاقة ثم اضغط ✓ للحفظ، واتركه فارغاً لاسمها الأصلي. الأسماء تظهر في تطبيق الطالب من الإصدار 1.1.71.
             أيقونة التطبيق على شاشة الجوال لا تتغيّر من هنا.
           </p>
         </div>

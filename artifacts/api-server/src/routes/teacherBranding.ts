@@ -12,11 +12,13 @@ import { readKv, storeConfig, teacherIdentities, writeKv } from "../lib/supabase
 import {
   BRANDING_IMAGE_MAX_BYTES,
   BRANDING_KEY,
+  BRANDING_NAME_MAX,
   BRANDING_SLOTS,
   brandingFor,
   isBrandingSlot,
   sanitizeBrandingList,
   studentBranding,
+  withName,
   withSlot,
 } from "../lib/teacherBranding";
 
@@ -115,7 +117,11 @@ function folderFor(teacherId: string): string {
   return crypto.createHash("sha256").update(teacherId).digest("hex").slice(0, 24);
 }
 
-const schema = { slots: BRANDING_SLOTS, maxBytes: BRANDING_IMAGE_MAX_BYTES };
+const schema = {
+  slots: BRANDING_SLOTS,
+  maxBytes: BRANDING_IMAGE_MAX_BYTES,
+  nameMax: BRANDING_NAME_MAX,
+};
 
 // ── لوحة المشرف ─────────────────────────────────────────────────────────
 
@@ -219,6 +225,47 @@ router.delete(
     } catch (error) {
       logger.error({ err: error }, "[teacher-branding] reset failed");
       res.status(502).json({ error: "تعذّر إرجاع الصورة الأصلية", detail: failureDetail(error) });
+    }
+  },
+);
+
+/**
+ * اسمُ البطاقة: { name } يضعه، واسمٌ فارغٌ يعيدها إلى اسمها في التطبيق.
+ * يظهر الاسمُ كما كُتب في العربية والإنجليزية معاً.
+ */
+router.put(
+  "/admin/teacher-branding/:teacherId/:slot/name",
+  writeLimit,
+  requireAdmin,
+  express.json({ limit: "4kb" }),
+  async (req: Request, res: Response) => {
+    const teacherId = String(req.params.teacherId ?? "").trim();
+    const slot = String(req.params.slot ?? "");
+    if (!teacherId || !isBrandingSlot(slot) || slot === "logo") {
+      res.status(400).json({ error: "البطاقة غير معروفة" });
+      return;
+    }
+    const raw = (req.body as { name?: unknown } | undefined)?.name;
+    if (raw !== undefined && raw !== null && typeof raw !== "string") {
+      res.status(400).json({ error: "الاسم غير صالح" });
+      return;
+    }
+    const config = storeConfig();
+    if (!config) {
+      res.status(503).json({ error: "Supabase غير مُعدّ على الخادم" });
+      return;
+    }
+    try {
+      const list = sanitizeBrandingList(await readKv(config, BRANDING_KEY));
+      const identities = await teacherIdentities(config, teacherId);
+      const owner = brandingFor(list, identities)?.teacherId ?? teacherId;
+      const next = withName(list, owner, slot, typeof raw === "string" ? raw : null);
+      await writeKv(config, BRANDING_KEY, next);
+      logger.info({ teacherId: owner, slot }, "[teacher-branding] name saved");
+      res.json({ branding: brandingFor(next, identities), schema });
+    } catch (error) {
+      logger.error({ err: error }, "[teacher-branding] name save failed");
+      res.status(502).json({ error: "تعذّر حفظ اسم البطاقة", detail: failureDetail(error) });
     }
   },
 );

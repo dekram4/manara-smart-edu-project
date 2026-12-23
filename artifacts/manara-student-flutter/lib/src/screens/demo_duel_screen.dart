@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/student_strings.dart';
+import '../services/teacher_branding.dart';
 import '../services/demo_mode.dart';
 import '../services/duel_voice_recorder.dart';
 import '../services/student_settings.dart';
@@ -400,7 +401,7 @@ class DemoDuelScreenState extends State<DemoDuelScreen> {
         appBar: AppBar(
           foregroundColor: Colors.white,
           flexibleSpace: Container(decoration: const BoxDecoration(gradient: DemoPalette.violetGradient)),
-          title: Text(tr('portal.challenge'), style: const TextStyle(fontWeight: FontWeight.w900)),
+          title: Text(brandedCardTitle('challenge'), style: const TextStyle(fontWeight: FontWeight.w900)),
         ),
         body: ArenaBackdrop(
           child: SafeArea(

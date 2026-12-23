@@ -5,6 +5,7 @@ import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/student_strings.dart';
+import '../services/teacher_branding.dart';
 import '../models/academic_context.dart';
 import '../models/student_gamification.dart';
 import '../models/study_games.dart';
@@ -168,7 +169,7 @@ class _WritingCardScreenState extends State<WritingCardScreen> {
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    tr('portal.write'),
+                    brandedCardTitle('write'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

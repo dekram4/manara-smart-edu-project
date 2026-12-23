@@ -183,6 +183,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
   @override
   void initState() {
     super.initState();
+    // ‏أسماءُ البطاقات من المشرف تُقرأ عند البناء ([_HomeSection.title])،
+    // فتُعاد الرسمةُ متى وصل جديدُها.
+    TeacherBranding.current.addListener(_onBrandingChanged);
     _academicContext = widget.academicContext;
     final given = widget.academicContext;
     if (given != null) {
@@ -368,6 +371,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
   void _stopCardAccessPoll() {
     _cardAccessPoll?.cancel();
     _cardAccessPoll = null;
+  }
+
+  void _onBrandingChanged() {
+    if (mounted) setState(() {});
   }
 
   /// يقرأ أحدث الصلاحيات من المصدر، وقراءةٌ واحدة في كل مرة.
@@ -708,6 +715,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> with RouteAware {
 
   @override
   void dispose() {
+    TeacherBranding.current.removeListener(_onBrandingChanged);
     _artTop.dispose();
     _greetingCap?.cancel();
     studentRouteObserver.unsubscribe(this);
@@ -1461,7 +1469,9 @@ class _HomeSection {
   final String titleKey;
   final String subtitleKey;
 
-  String get title => tr(titleKey);
+  /// اسمُ البطاقة: ما كتبه المشرف لمعلم الطالب إن وُجد — نفسُه في
+  /// العربية والإنجليزية — وإلا ترجمتُها المعتادة.
+  String get title => brandedCardTitle(titleKey.replaceFirst('portal.', ''));
   String get subtitle => tr(subtitleKey);
 
   /// Read out by the screen reader, so it follows the language like

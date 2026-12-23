@@ -75,4 +75,28 @@ void main() {
     expect(find.byType(Image), findsOneWidget);
     expect(find.text('original'), findsOneWidget);
   });
+
+  test('أسماء البطاقات: نفسها في اللغتين، والفارغ والشعار يسقطان', () {
+    final b = TeacherBranding.fromJson({
+      'cards': {},
+      'names': {'cinema': '  سينما\nالروضة ', 'quiz': '   ', 'logo': 'x', 'games': 5},
+    });
+    expect(b.names, {'cinema': 'سينما الروضة'});
+    expect(b.isEmpty, isFalse);
+    expect(TeacherBranding.fromJson(b.toJson()), b);
+    final long = TeacherBranding.fromJson({'names': {'lesson': 'ب' * 90}});
+    expect(long.names['lesson']!.runes.length, TeacherBranding.nameMax);
+  });
+
+  test('عنوان البطاقة: اسم المشرف إن وُجد وإلا الترجمة', () {
+    TeacherBranding.current.value = const TeacherBranding();
+    final original = brandedCardTitle('cinema');
+    expect(original, isNotEmpty);
+    TeacherBranding.current.value =
+        const TeacherBranding(names: {'cinema': 'سينما الروضة'});
+    expect(brandedCardTitle('cinema'), 'سينما الروضة');
+    expect(brandedCardTitle('quiz'), isNot('سينما الروضة'));
+    TeacherBranding.current.value = const TeacherBranding();
+    expect(brandedCardTitle('cinema'), original);
+  });
 }

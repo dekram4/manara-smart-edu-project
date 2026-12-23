@@ -5,6 +5,7 @@ import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/student_strings.dart';
+import '../services/teacher_branding.dart';
 import '../models/academic_context.dart';
 import '../models/student_gamification.dart';
 import '../models/study_games.dart';
@@ -290,7 +291,7 @@ class _StudyHeader extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   alignment: AlignmentDirectional.centerStart,
                   child: Text(
-                    tr('portal.study'),
+                    brandedCardTitle('study'),
                     maxLines: 1,
                     style: TextStyle(
                       fontSize: 19,
