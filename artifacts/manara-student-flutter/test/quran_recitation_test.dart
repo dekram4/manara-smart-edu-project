@@ -480,6 +480,77 @@ void main() {
       expect(recited, ['kawthar']);
     });
 
+    test('«تخطَّ» تنقله إلى الآية التالية وإن بقي خطأ، والأحمرُ يبقى ظاهراً', () {
+      final tracker = RecitationTracker(surahOf('ikhlas'))..startSession();
+      final opening = spokenWords([...istiadha.split(' '), ...basmala.split(' ')]);
+      final verse1 = opening.length;
+      sayGrowing(tracker, [...opening, 'قل', 'هو', 'الله', 'واحد']);
+      expect(tracker.blocked, isTrue);
+      expect(tracker.currentUnit, 2);
+
+      tracker.skip(1); // ليست الجارية: لا شيء
+      expect(tracker.currentUnit, 2);
+      tracker.skip(2);
+      expect(tracker.currentUnit, 3);
+      expect(tracker.blocked, isFalse);
+      expect(tracker.status[verse1 + 3], wrong, reason: 'ما فاته يبقى كما هو');
+
+      // استماعٌ جديد بعد التخطّي: الآيةُ الثانية تُقرأ وتخضرّ.
+      tracker.startSession();
+      sayGrowing(tracker, ['الله', 'الصمد']);
+      expect(tracker.currentUnit, 4);
+
+      // تخطّي آخرِ الآيات يُتمّ السورة.
+      tracker.skip(4);
+      tracker.skip(5);
+      expect(tracker.complete, isTrue);
+    });
+
+    testWidgets('زرّ «تخطَّ» بجانب «استمع»: ينقل إلى الآية التالية رغم الخطأ', (tester) async {
+      var sessions = 0;
+      ValueChanged<String>? heard;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: QuranRecitationGame(
+            onRecited: (_) async => null,
+            onBack: () {},
+            playName: (_) {},
+            listen: ({required onWords, required onEnd}) async {
+              sessions++;
+              heard = onWords;
+              return true;
+            },
+            stopListening: () async {},
+          ),
+        ),
+      ));
+      await tester.tap(find.byKey(const ValueKey('quran-surah-kawthar')));
+      await tester.pumpAndSettle();
+      final state = tester.state<QuranRecitationGameState>(find.byType(QuranRecitationGame));
+      expect(find.byKey(const ValueKey('quran-skip')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('quran-mic')));
+      await tester.pump();
+      final opening = spokenWords([...istiadha.split(' '), ...basmala.split(' ')]);
+      final said = [...opening, 'انا', 'اعطيناك', 'الكوكب'];
+      for (var n = 1; n <= said.length; n++) {
+        heard!(said.take(n).join(' '));
+        await tester.pump();
+      }
+      expect(state.tracker!.blocked, isTrue);
+      final before = state.tracker!.currentUnit;
+
+      await tester.ensureVisible(find.byKey(const ValueKey('quran-skip')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const ValueKey('quran-skip')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(state.tracker!.currentUnit, before + 1);
+      expect(state.tracker!.blocked, isFalse);
+      expect(sessions, greaterThanOrEqualTo(2), reason: 'المايكُ يُفتح من جديد للآية التالية');
+      expect(state.done, isFalse);
+    });
+
     testWidgets('السابقةُ والتالية من شاشة التسميع نفسها', (tester) async {
       final played = <String>[];
       await tester.pumpWidget(MaterialApp(

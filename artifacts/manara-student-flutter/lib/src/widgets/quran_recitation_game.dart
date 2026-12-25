@@ -369,6 +369,9 @@ class QuranRecitationGameState extends State<QuranRecitationGame> with TickerPro
           case StartSession():
             tracker.startSession();
             next = tracker;
+          case SkipUnit(:final unit):
+            tracker.skip(unit);
+            next = tracker;
           case Heard(:final transcript, :final ended):
             next = await (await _worker).hear(tracker, transcript, ended: ended);
         }
@@ -382,7 +385,7 @@ class QuranRecitationGameState extends State<QuranRecitationGame> with TickerPro
           _tracker = next;
         }
         // آيةٌ (أو استعاذةٌ أو بسملة) صحّت كلُّها: نغمةُ نجاحٍ في لحظتها.
-        if (next.currentUnit > unitBefore && !next.complete) {
+        if (next.currentUnit > unitBefore && !next.complete && job is Heard) {
           StudentSoundService.instance.playInstantSuccess();
         }
         if (next.complete) {
@@ -414,6 +417,19 @@ class QuranRecitationGameState extends State<QuranRecitationGame> with TickerPro
     } else {
       _pulse.stop();
     }
+  }
+
+  /// «تخطَّ»: إلى الآية التالية وإن كان في هذه خطأ. المايكُ — إن كان مفتوحاً —
+  /// يُغلق ويُفتح من جديد ([_onEnd])، فلا يُحسب ما قيل قبل الضغطة للآية التالية.
+  Future<void> _skip(int unit) async {
+    if (_helping || _done || _tracker == null) return;
+    HapticFeedback.selectionClick();
+    if (_listening) {
+      await _stop();
+      _onEnd(_session);
+    }
+    if (!mounted) return;
+    _enqueue(SkipUnit(unit));
   }
 
   /// التلاوةُ الصحيحة للخطوة الجارية، والمايكُ مغلقٌ لها — ثم يُفتح ليردّد.
@@ -768,6 +784,7 @@ class QuranRecitationGameState extends State<QuranRecitationGame> with TickerPro
                       style: const TextStyle(fontSize: 20, height: 2.1, fontWeight: FontWeight.w800, color: gold),
                     ),
                   if (isCurrent) _helpButton(unit),
+                  if (isCurrent) _skipButton(u),
                 ],
               ),
             ],
@@ -899,6 +916,40 @@ class QuranRecitationGameState extends State<QuranRecitationGame> with TickerPro
                   tr('quran.listen'),
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white),
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// «تخطَّ»: بجانب «استمع» عند الآية الجارية — ينتقل الطفلُ إلى التي بعدها
+  /// وإن كان فيها خطأ.
+  Widget _skipButton(int unit) {
+    return Semantics(
+      button: true,
+      label: tr('quran.skip'),
+      child: Material(
+        color: const Color(0xFF7C3AED),
+        shape: const StadiumBorder(),
+        elevation: 3,
+        child: InkWell(
+          key: const ValueKey('quran-skip'),
+          customBorder: const StadiumBorder(),
+          onTap: _helping ? null : () => _skip(unit),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  tr('quran.skip'),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white),
+                ),
+                const SizedBox(width: 4),
+                // النصُّ عربيٌّ يُقرأ من اليمين: «التالية» إلى اليسار.
+                const Icon(Icons.keyboard_double_arrow_left_rounded, color: Colors.white, size: 24),
               ],
             ),
           ),

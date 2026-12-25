@@ -109,6 +109,15 @@ class StartSession extends RecitationJob {
   const StartSession();
 }
 
+/// «تخطَّ»: الطفلُ ينتقل من الخطوة [unit] إلى التي بعدها وإن بقي فيها خطأ
+/// ([RecitationTracker.skip]). يحمل رقمَها، فإن كانت قد تقدّمت قبله بما سُمع
+/// فلا تُتخطّى التي بعدها خطأً.
+class SkipUnit extends RecitationJob {
+  const SkipUnit(this.unit);
+
+  final int unit;
+}
+
 /// ما سُمع حتى الآن في الاستماع الجاري؛ [ended]: انتهى الاستماع.
 class Heard extends RecitationJob {
   const Heard(this.transcript, {this.ended = false});
